@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { validateConfig } from "../config.js";
 import { antigravityDriver, antigravityPermission, antigravityToolGuard } from "../providers/antigravity-acp.js";
+import { releaseStubKeychains } from "../providers/antigravity-keychain.js";
 import { antigravityCliDir, antigravityEnv, antigravityManagedSettings, antigravityTokenFile, ensureAntigravityHome, hasAntigravityLogin, provisionAntigravityHome } from "../providers/antigravity-home.js";
 import { ProviderError } from "../providers/provider.js";
 
@@ -107,7 +108,7 @@ test("a session gets a private copy of the sign-in, and only a refreshed usable 
     await writeFile(antigravityTokenFile(scratch), token("refreshed"));
     await provisioned.release();
     assert.equal(await readFile(antigravityTokenFile(home), "utf8"), token("refreshed"));
-  } finally { await rm(home, { recursive: true, force: true }); await rm(root, { recursive: true, force: true }); }
+  } finally { releaseStubKeychains(root); await rm(home, { recursive: true, force: true }); await rm(root, { recursive: true, force: true }); }
 });
 
 test("the session hook denies every native tool before it runs and passes on only caller tools and schema reads", async () => {
@@ -140,7 +141,7 @@ test("the session hook denies every native tool before it runs and passes on onl
       assert.equal(decide("read_file", { Path: path }), "deny", path);
     }
     assert.equal(decide("read_file"), "deny");
-  } finally { await rm(home, { recursive: true, force: true }); await rm(root, { recursive: true, force: true }); }
+  } finally { releaseStubKeychains(root); await rm(home, { recursive: true, force: true }); await rm(root, { recursive: true, force: true }); }
 });
 
 test("a session cannot start without a sign-in", async () => {
@@ -149,5 +150,5 @@ test("a session cannot start without a sign-in", async () => {
   try {
     await mkdir(antigravityCliDir(home), { recursive: true, mode: 0o700 });
     await assert.rejects(provisionAntigravityHome(home, root), (error: unknown) => error instanceof ProviderError && error.status === 401);
-  } finally { await rm(home, { recursive: true, force: true }); await rm(root, { recursive: true, force: true }); }
+  } finally { releaseStubKeychains(root); await rm(home, { recursive: true, force: true }); await rm(root, { recursive: true, force: true }); }
 });

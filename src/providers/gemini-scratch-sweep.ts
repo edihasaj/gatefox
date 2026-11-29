@@ -2,6 +2,7 @@ import { lstat, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ownerAlive, ownerStamp, type OwnerRecord } from "../boot-identity.js";
+import { releaseStubKeychains } from "./antigravity-keychain.js";
 
 /**
  * Recovery for a gateway that was killed (SIGKILL, a crash, a power cut) and so ran no exit hook: its Gemini scratch roots
@@ -35,6 +36,7 @@ export async function sweepGeminiScratch(root = tmpdir()): Promise<number> {
       if (record.pid === process.pid) continue;
       const owner: OwnerRecord = { pid: record.pid, ...(typeof record.bootId === "string" ? { bootId: record.bootId } : {}), ...(typeof record.startedAtMs === "number" ? { startedAtMs: record.startedAtMs } : {}) };
       if (await ownerAlive(owner, info.mtimeMs)) continue;
+      releaseStubKeychains(path);
       await rm(path, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 }); removed++;
     } catch { /* A root that cannot be judged is left alone. */ }
   }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.3.5 — 2026-11-29
+
+- Gemini through Antigravity no longer shows macOS's "A keychain cannot be found to store 'antigravity'" dialog. `agy`
+  tried to save every refreshed sign-in to a keychain that its disposable home does not have; each Antigravity home now
+  gets a read-only stub keychain of its own, so the save fails at once and the token is kept in its file as before. The
+  user's own keychains are never touched. See `docs/gemini-sessions.md`.
+
 ## 2.3.4 — 2026-11-28
 
 - Treat a caller cancelling shared-executor discovery during adapter startup as an expected stop.
