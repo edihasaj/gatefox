@@ -389,9 +389,9 @@ orchestrators `gemini-pro-orchestrator`, `gemini-pro-orchestrator-neon` and `gem
 `high`) and `gpt-oss-120b-medium` (131,072-token context, no thought level). They share one five-hour quota pool,
 separate from the Gemini models' pool, and need no code change: add them to the provider's `models` and
 `modelMetadata` like the Gemini ones, for example `"gemini/claude-opus-5-5": "claude-opus-5-5"` with
-`reasoningEfforts` `["low", "medium", "high"]`. The picker shows them as `Gemini · Claude Opus 5.5`. Studio and
-macbook-server serve all three since 28 November 2026; answers and tool calls were checked through
-`/v1/responses`. `agy acp` has no model flag. After `session/new`, the session sets `model`, `mode` (`default`)
+`reasoningEfforts` `["low", "medium", "high"]`. The picker shows them as `Gemini · Claude Opus 5.5`. Edi's Macs offer
+Opus and Sonnet only (manager `scripts/macos/gatefox-add-antigravity-models.py`); GPT-OSS was dropped on
+29 November 2026. Antigravity serves no GPT-6 or Codex model. `agy acp` has no model flag. After `session/new`, the session sets `model`, `mode` (`default`)
 and, when the caller chose a supported effort, `thought_level` (`low`, `medium`, `high`, `xhigh`) with
 `session/set_config_option`. The session refuses to start when the CLI does not report the requested value as
 current, so an unavailable model is never swapped for another one. The gateway's instructions travel as
