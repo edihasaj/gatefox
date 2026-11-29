@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- Gemini through Antigravity no longer shows macOS's "A keychain cannot be found to store 'antigravity'" dialog. `agy`
+  tried to save every refreshed sign-in to a keychain that its disposable home does not have; each Antigravity home now
+  gets a read-only stub keychain of its own, so the save fails at once and the token is kept in its file as before. The
+  user's own keychains are never touched. See `docs/gemini-sessions.md`.
 - Gemini chat replay works on a Mac that updated without a restart. The running gateway kept the Gemini session
   registry of the release before, including that release's ended-session store, which lacks the `reopen` that replay
   calls; every Gemini chat was then refused as `ended_store_unavailable`. A store from an earlier release is now replaced.

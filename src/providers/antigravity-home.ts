@@ -6,6 +6,7 @@ import { delimiter, join } from "node:path";
 import { withPrivateFileLock } from "../private-file-lock.js";
 import type { AcpProvisioned } from "./acp-driver.js";
 import { writeAntigravityHook } from "./antigravity-hook.js";
+import { provisionStubKeychain } from "./antigravity-keychain.js";
 import { writeGeminiPrivateFile } from "./gemini-home.js";
 import { markGeminiScratchOwner, sweepGeminiScratchOnce } from "./gemini-scratch-sweep.js";
 import { ProviderError } from "./provider.js";
@@ -124,6 +125,8 @@ export async function provisionAntigravityHome(home: string, directory: string):
   if (!before["antigravity-oauth-token"] || !usableAntigravityToken(before["antigravity-oauth-token"])) {
     throw new ProviderError("authentication", signInMessage, 401, { code: "authentication_failed", event: "gemini.result" });
   }
+  // Without a keychain in the disposable home, every token refresh showed macOS's "Keychain Not Found" dialog.
+  await provisionStubKeychain(scratch);
   return {
     env: antigravityEnv(scratch),
     release: async () => {
@@ -142,6 +145,7 @@ export async function provisionAntigravityHome(home: string, directory: string):
  */
 export async function antigravityLogin(home: string): Promise<void> {
   await ensureAntigravityHome(home, { requireLogin: false });
+  await provisionStubKeychain(home);
   const child = spawn(await antigravityCommand(), ["acp", "--login", "--disable-telemetry"], { cwd: home, env: antigravityEnv(home), stdio: "inherit" });
   await new Promise<void>((resolve, reject) => {
     child.once("error", reject);

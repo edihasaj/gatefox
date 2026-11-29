@@ -15,6 +15,7 @@ import { acpStopReason, type AcpStopReason } from "./acp-reasons.js";
 import { acpUsage, type AcpTokens } from "./acp-usage.js";
 import { ProviderError } from "./provider.js";
 import { onProcessExit } from "./exit-cleanup.js";
+import { releaseStubKeychains } from "./antigravity-keychain.js";
 import { acpLiveFailure, type AcpDriver, type AcpProvisioned, type AcpSessionEnd, type AcpSessionState } from "./acp-driver.js";
 export { acpLiveFailure, type AcpDriver, type AcpPermission, type AcpProvisioned, type AcpSessionEnd, type AcpSessionLimits, type AcpSessionState, type AcpTestHooks } from "./acp-driver.js";
 
@@ -139,7 +140,7 @@ export class AcpLiveSession {
     driver.hooks.boot?.("directory");
     const directory = this.directory = await mkdtemp(join(tmpdir(), `gateway-${lc}-live-`));
     // A gateway that exits during startup would otherwise leave the folder (and a copied credential in it) behind.
-    this.exitHooks.push(onProcessExit(() => rmSync(directory, { recursive: true, force: true })));
+    this.exitHooks.push(onProcessExit(() => { releaseStubKeychains(directory); rmSync(directory, { recursive: true, force: true }); }));
     this.checkStopped();
     const work = join(directory, "work"); const profile = join(directory, "profile.md"); const catalogPath = join(directory, "tools.json");
     await mkdir(work, { mode: 0o700 });
@@ -422,7 +423,10 @@ export class AcpLiveSession {
       await this.server?.close().catch(() => {});
       // The process is gone, so the disposable CLI home is quiet: carry back what must outlive it, then remove it.
       try { await this.provisioned?.release(); } catch (error) { reportException(error, `${this.driver.label.toLowerCase()}_live_release`); }
-      if (this.directory) await rm(this.directory, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
+      if (this.directory) {
+        releaseStubKeychains(this.directory);
+        await rm(this.directory, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
+      }
       for (const off of this.exitHooks.splice(0)) off();
     })();
   }

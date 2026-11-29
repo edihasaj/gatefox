@@ -382,6 +382,18 @@ prints a Google sign-in link, and you paste back the code the browser shows, so 
 is saved as `<home>/.gemini/antigravity-cli/antigravity-oauth-token` (0600). The app cannot run this sign-in because
 it needs a terminal, so its Reconnect button is hidden for this backend.
 
+**Keychain.** `agy` saves a refreshed sign-in to the login keychain first (go-keyring, through `/usr/bin/security`)
+and falls back to `antigravity-oauth-token` only when that fails. A disposable `HOME` has no keychain, so macOS showed
+"A keychain cannot be found to store 'antigravity'" with a Reset To Defaults button on every refresh, and the save
+waited five seconds on it. Every session home and the sign-in home therefore get their own empty keychain
+(`Library/Keychains/login.keychain-db`), set as that home's default while it is still writable, then made read-only
+together with its folder (`antigravity-keychain.ts`). macOS keeps the search list under `HOME`, so the user's own
+keychains are never listed, read or changed. The save now fails at once with no dialog and the token lands in the file,
+as before; a writable keychain would not do, because `agy` would move the token into it and delete the file the gateway
+carries back. Whatever removes a scratch root first makes that folder writable again (`releaseStubKeychains`): the
+session's own cleanup, its exit hook, and the leftover sweep. Never answer the dialog with Reset To Defaults: that
+replaces the user's real login keychain.
+
 **Models.** An Ultra account lists `gemini-4-neon`, `gemini-4-carbon`, `gemini-4-argon`, `gemini-4-hydrogen`, the
 orchestrators `gemini-pro-orchestrator`, `gemini-pro-orchestrator-neon` and `gemini-pro-orchestrator-argon`, and
 `gemini-3.8-flash`. It also lists the partner models the plan includes: `claude-opus-5-5` and
