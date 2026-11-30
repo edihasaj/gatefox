@@ -117,6 +117,7 @@ Read [automatic model selection maintenance](services-releases.md#automatic-mode
 ## Leftover temporary files
 
 The atomic writers in the state folder write `<file>.<16 hex>.tmp` first, then rename or link it into place, and remove
-it themselves when a write fails. Only a process killed between those two steps leaves one behind. Each service start
-removes such files from the top of the state folder once they are more than an hour old. It removes only plain files of
+it themselves when a write fails. Only a process killed between those two steps leaves one behind. Each service start,
+and since 2.4.1 each live controller swap, removes such files from the top of the state folder once they are more
+than an hour old, so a service that has not restarted since a release shipped still sheds them. It removes only plain files of
 that exact shape: folders, links and any other name stay.
