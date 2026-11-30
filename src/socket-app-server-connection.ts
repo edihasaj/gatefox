@@ -1,7 +1,7 @@
 import { isAbsolute } from "node:path";
 import { connect } from "node:net";
 import WebSocket, { type RawData } from "ws";
-import { isId, object, type Id, type Message } from "./app-server-connection.js";
+import { AppServerExitedError, isId, object, type Id, type Message } from "./app-server-connection.js";
 import { telemetry } from "./telemetry.js";
 import { reportException } from "./error-report.js";
 
@@ -16,6 +16,8 @@ export class SocketAppServerConnection {
   private sequence = 0;
   private stopping = false;
   private failed = false;
+  /** An abnormal transport fault is reported once per connection, never once per in-flight request. */
+  private reported = false;
   private connectTimer?: NodeJS.Timeout;
   private closeTimer?: NodeJS.Timeout;
   private readonly requests = new Map<Id, Pending>();
@@ -66,14 +68,14 @@ export class SocketAppServerConnection {
     const bytes = Buffer.byteLength(frame);
     if (bytes > FRAME_LIMIT) throw new Error("App-server frame exceeds 16 MiB");
     if (this.socket.readyState === WebSocket.CONNECTING) {
-      if (this.queued.length >= PENDING_LIMIT || this.queuedBytes + bytes > FRAME_LIMIT) throw new Error("Codex app-server socket send queue is full");
+      if (this.queued.length >= PENDING_LIMIT || this.queuedBytes + bytes > FRAME_LIMIT) throw this.queueFull();
       this.queued.push(frame); this.queuedBytes += bytes;
     } else this.write(frame);
   }
 
   request(method: string, params: Message, timeoutMs = 120_000): Promise<Message> {
     return new Promise((resolve, reject) => {
-      if (this.stopping || this.closed) { reject(new Error("Codex app-server is closed")); return; }
+      if (this.stopping || this.closed) { reject(new AppServerExitedError("Codex app-server is closed")); return; }
       if (this.requests.size >= PENDING_LIMIT) { reject(new Error("Too many pending Codex requests")); return; }
       const id = ++this.sequence;
       const timer = setTimeout(() => { this.requests.delete(id); reject(new Error("Codex app-server request timed out")); }, timeoutMs).unref();
@@ -87,7 +89,7 @@ export class SocketAppServerConnection {
     if (this.stopping) return;
     this.stopping = true;
     if (this.closed) return;
-    this.rejectOutstanding(new Error("Codex app-server is closed"));
+    this.rejectOutstanding(new AppServerExitedError("Codex app-server is closed"));
     clearTimeout(this.connectTimer);
     if (this.socket.readyState === WebSocket.CONNECTING) this.socket.terminate();
     else if (this.socket.readyState === WebSocket.OPEN) this.socket.close(1000);
@@ -96,8 +98,8 @@ export class SocketAppServerConnection {
 
   private write(frame: string): void {
     if (this.stopping || this.closed) return;
-    if (this.socket.readyState !== WebSocket.OPEN) throw new Error("Codex app-server socket is not open");
-    if (this.socket.bufferedAmount + Buffer.byteLength(frame) > FRAME_LIMIT) throw new Error("Codex app-server socket send queue is full");
+    if (this.socket.readyState !== WebSocket.OPEN) throw new AppServerExitedError("Codex app-server socket is not open");
+    if (this.socket.bufferedAmount + Buffer.byteLength(frame) > FRAME_LIMIT) throw this.queueFull();
     this.socket.send(frame, error => { if (error) this.fail("Codex app-server socket send failed"); });
   }
 
@@ -147,15 +149,36 @@ export class SocketAppServerConnection {
   private fail(message: string): void {
     if (this.closed || this.stopping) return;
     this.failed = true;
-    this.rejectOutstanding(new Error(message));
+    const error = new AppServerExitedError(message);
+    this.report(error);
+    this.rejectOutstanding(error);
     this.stop();
+  }
+
+  /** The send queue overflowed: the request fails like any other lost send, and the connection reports it once. */
+  private queueFull(): AppServerExitedError {
+    const error = new AppServerExitedError("Codex app-server socket send queue is full");
+    this.report(error);
+    return error;
+  }
+
+  /**
+   * One exception per connection for an abnormal transport fault (invalid frame or JSON, failed or overflowing send,
+   * socket error, connect timeout). A normal close, or a stop the adapter started, never reaches here; an engine
+   * that goes away is recorded once as `engine_exit` by the owner. Requests that fail because of it carry
+   * `AppServerExitedError`, which the request report site does not report.
+   */
+  private report(error: Error): void {
+    if (this.reported) return;
+    this.reported = true;
+    reportException(error, "engine_socket");
   }
 
   private finish(code: number): void {
     if (this.closed) return;
     this.closed = true;
     clearTimeout(this.connectTimer); clearTimeout(this.closeTimer);
-    this.rejectOutstanding(new Error("Codex app-server socket closed"));
+    this.rejectOutstanding(new AppServerExitedError("Codex app-server socket closed"));
     this.resolveExit({ code: this.failed || code !== 1000 ? 1 : 0, signal: null });
     try { this.onExit(this); } catch { /* The socket is closed even if its owner's cleanup fails. */ }
   }

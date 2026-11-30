@@ -8,9 +8,14 @@ export type Message = Record<string, unknown>;
 export type Id = string | number;
 export type EngineLabel = "native" | "gateway";
 
-/** The direct child exited before acknowledging a request. Its outcome is unknown. */
+/**
+ * The engine connection ended before acknowledging a request, so the outcome is unknown. The child-process
+ * adapter uses the default text; the socket adapter names its own. One engine drop ends every in-flight request
+ * this way, so the report site never reports it per request: the engine's end is recorded once as `engine_exit`
+ * telemetry and an abnormal socket fault is reported once per connection.
+ */
 export class AppServerExitedError extends Error {
-  constructor() { super("Codex app-server exited"); }
+  constructor(message = "Codex app-server exited") { super(message); }
 }
 /** Fixed vocabulary for stops the adapter started itself; an engine-initiated exit reports "none". */
 export type EngineStopReason = "session_end" | "idle" | "replaced" | "stdin_error" | "stream_error" | "spawn_error";
