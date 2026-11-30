@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- The macOS app release no longer fails with "ditto failed" when zipping the app takes longer than 30 seconds on a loaded Mac. App ZIPs are now written at the fast deflate level, archive creation and extraction get their own 15 minute limit, whole-bundle `codesign` passes get 5 minutes while short checks keep 30 seconds, and the release script's build and signing steps get 45 and 90 minutes, so operators no longer need a `ditto` shim on `PATH`. See `docs/RELEASING.md`.
 - A desktop status poll while the registered relay has no listener stays visible in local diagnostics without sending a GlitchTip exception. Thanks to Edi for reporting the repeated alerts.
 - Gemini through Antigravity no longer shows macOS's "A keychain cannot be found to store 'antigravity'" dialog. `agy`
   tried to save every refreshed sign-in to a keychain that its disposable home does not have; each Antigravity home now

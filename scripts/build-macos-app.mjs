@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { installRoot } from './install-root.mjs';
 import { appAsset, appBundle, backendAsset } from './release-names.mjs';
+import { appZipArguments } from './macos-zip.mjs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { copyVerifiedBackend, verifiedBackend } from './macos-app-backend.mjs';
@@ -184,7 +185,7 @@ if (production) {
 }
 run('/usr/bin/plutil', ['-lint', join(app, 'Contents/Info.plist')]);
 const archive = join(stage, appAsset(version));
-run('/usr/bin/ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', app, archive]);
+run('/usr/bin/ditto', appZipArguments(app, archive));
 if (values['install-local']) {
   const applications = join(homedir(), 'Applications');
   const target = join(applications, appBundle);

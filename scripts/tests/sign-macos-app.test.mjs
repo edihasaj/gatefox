@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
 import { parseArgs, signMacosApp } from '../sign-macos-app.mjs';
+import { ARCHIVE_TIMEOUT_MS, CODESIGN_TIMEOUT_MS, NOTARY_TIMEOUT_MS, SHORT_COMMAND_TIMEOUT_MS, commandTimeout } from '../macos-zip.mjs';
 
 const hash = value => createHash('sha256').update(value).digest('hex');
 const bytes = value => Buffer.from(value, 'utf8');
@@ -242,6 +243,30 @@ test('does not overwrite an output raced during notarization and records unpubli
   assert.equal(receipt.published, false);
   assert.equal(receipt.actualStatus, 'Accepted');
   assert.equal(receipt.submissionId, 'request-id');
+});
+
+test('every ditto archive uses the fast level and the long timeout while short commands keep 30 seconds', () => {
+  const { app } = fixture();
+  const archive = join(dirname(app), 'timed.zip');
+  const base = runner({ notaryStatus: 'Accepted' });
+  const calls = [];
+  const recording = (binary, args) => { calls.push([binary, args]); return base(binary, args); };
+  signMacosApp({ ...options(app), notarize: true, archive }, { run: recording });
+  const timeoutOf = ([binary, args]) => commandTimeout(binary, args);
+  const archives = calls.filter(([binary]) => binary === 'ditto');
+  assert.equal(archives.length, 2, 'notary upload and final ZIP');
+  for (const call of archives) {
+    assert.deepEqual(call[1].slice(0, 6), ['-c', '-k', '--sequesterRsrc', '--keepParent', '--zlibCompressionLevel', '1']);
+    assert.equal(timeoutOf(call), ARCHIVE_TIMEOUT_MS);
+  }
+  assert.equal(timeoutOf(calls.find(([binary, args]) => binary === 'xcrun' && args[0] === 'notarytool')), NOTARY_TIMEOUT_MS);
+  for (const call of calls.filter(([binary, args]) => ['spctl', 'xcrun'].includes(binary) && args[0] !== 'notarytool')) {
+    assert.equal(timeoutOf(call), SHORT_COMMAND_TIMEOUT_MS);
+  }
+  const deep = calls.find(([binary, args]) => binary === 'codesign' && args.includes('--deep'));
+  assert.equal(timeoutOf(deep), CODESIGN_TIMEOUT_MS);
+  const identity = calls.find(([binary, args]) => binary === 'codesign' && args.includes('-dvv'));
+  assert.equal(timeoutOf(identity), SHORT_COMMAND_TIMEOUT_MS);
 });
 
 test('does not publish a partial ZIP when ditto fails', () => {
