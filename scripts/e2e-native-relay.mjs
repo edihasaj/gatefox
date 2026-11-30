@@ -266,8 +266,11 @@ try {
   const relayOut = []; createInterface({ input: relay.stdout }).on('line', line => relayOut.push(JSON.parse(line)));
   const relayLog = []; createInterface({ input: relay.stderr }).on('line', line => relayLog.push(line));
   await until(() => relayOut.find(message => message.method === 'remoteControl/status/changed' && message.params?.status === 'connected'), 'relay connected');
-  const status = JSON.parse(await readFile(join(relayHome, 'status.json'), 'utf8'));
-  assert.equal(status.status, 'connected'); assert.equal(status.environmentId, 'env-relay-e2e');
+  const status = await until(async () => {
+    const current = JSON.parse(await readFile(join(relayHome, 'status.json'), 'utf8'));
+    return current.status === 'connected' ? current : undefined;
+  }, 'relay connected status persisted');
+  assert.equal(status.environmentId, 'env-relay-e2e');
   assert.equal(evidence.enroll, 0, 'the relay never enrolls a new machine');
   assert.ok(evidence.refresh.length >= 1 && evidence.refresh.every(row => row.serverId === 'srv-relay-e2e' && row.installationIdMatches && row.bearer));
   assert.ok(evidence.websocket.length >= 1 && evidence.websocket.every(row => row.serverId === 'srv-relay-e2e' && row.name === serverName && row.bearer && row.installationIdMatches));
