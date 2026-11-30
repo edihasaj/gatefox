@@ -88,6 +88,9 @@ export async function nativeRegistration(config: GatewayConfig): Promise<{ home:
   return owned(saved);
 }
 
+/** The registered relay has no listener yet; its owner may be starting or reconnecting. */
+export class NativeRelayOfflineError extends Error {}
+
 /** Only the SDK's real remote-control state and methods cross this private socket. */
 export class NativeControl {
   private socket!: WebSocket;
@@ -102,7 +105,11 @@ export class NativeControl {
     this.ready = new Promise((resolve, reject) => {
       const timeout = setTimeout(() => { socket.terminate(); reject(new Error("Native connected-machine relay handshake timed out")); }, 5000).unref();
       socket.once("open", () => { clearTimeout(timeout); resolve(); });
-      socket.once("error", () => { clearTimeout(timeout); reject(new Error("Native connected-machine relay is unavailable; check gateway native status")); });
+      socket.once("error", (error: NodeJS.ErrnoException) => {
+        clearTimeout(timeout);
+        const message = "Native connected-machine relay is unavailable; check gateway native status";
+        reject(error.code === "ENOENT" || error.code === "ECONNREFUSED" ? new NativeRelayOfflineError(message) : new Error(message));
+      });
       socket.once("close", () => { clearTimeout(timeout); reject(new Error("Native connected-machine relay disconnected")); });
     });
     void this.ready.catch(() => undefined);

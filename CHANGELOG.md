@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A desktop status poll while the registered relay has no listener stays visible in local diagnostics without sending a GlitchTip exception. Thanks to Edi for reporting the repeated alerts.
+
 ## 2.3.6 — 2026-11-29
 
 - The desktop adapter sends device list and revoke requests in the format accepted
