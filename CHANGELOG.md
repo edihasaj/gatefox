@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- A desktop status poll while the registered relay has no listener stays visible in local diagnostics without sending a GlitchTip exception. Thanks to Edi for reporting the repeated alerts.
 - Gemini through Antigravity no longer shows macOS's "A keychain cannot be found to store 'antigravity'" dialog. `agy`
   tried to save every refreshed sign-in to a keychain that its disposable home does not have; each Antigravity home now
   gets a read-only stub keychain of its own, so the save fails at once and the token is kept in its file as before. The
