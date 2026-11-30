@@ -1,4 +1,4 @@
-import type { Message } from "./app-server-connection.js";
+import type { EngineStopReason, Message } from "./app-server-connection.js";
 import type { NativeRpcConnection } from "./shared-native-connection.js";
 
 /**
@@ -18,7 +18,13 @@ type Exit = { code: number | null; signal: NodeJS.Signals | null };
  * callback runs at once and `drained` follows the last socket's own drain.
  */
 export class ReconnectingNativeConnection implements NativeRpcConnection {
-  readonly shared = true;
+  /**
+   * Whether the socket under it is the host's shared engine. An adapter that started on a private engine wraps that engine
+   * too, so it can later move to the host's engine in place (docs/native-handback.md); until then it is not shared.
+   */
+  get shared(): boolean { return this.inner.shared === true; }
+  /** The socket or engine process under the wrapper now. */
+  get current(): NativeRpcConnection { return this.inner; }
   readonly exited: Promise<Exit>;
   readonly drained: Promise<void>;
   private inner: NativeRpcConnection;
@@ -81,11 +87,16 @@ export class ReconnectingNativeConnection implements NativeRpcConnection {
     if (!this.ended) this.inner.send(message);
   }
   /** Closes the current socket so the reconnect handler takes over; unlike `stop`, the connection may continue. */
-  drop(): void { if (!this.ended && !this.reconnecting) this.inner.stop(); }
-  stop(): void {
+  drop(reason?: EngineStopReason): void { if (!this.ended && !this.reconnecting) stopInner(this.inner, reason); }
+  stop(reason?: EngineStopReason): void {
     this.stopped = true;
     // A repair in progress is abandoned: its result is stopped when it arrives, and the connection ends now.
     if (this.reconnecting) { this.end(this.inner); return; }
-    this.inner.stop();
+    stopInner(this.inner, reason);
   }
+}
+
+/** A private engine process records why it was stopped; a socket to the host's engine takes no reason. */
+function stopInner(connection: NativeRpcConnection, reason?: EngineStopReason): void {
+  (connection.stop as (reason?: EngineStopReason) => void).call(connection, reason);
 }

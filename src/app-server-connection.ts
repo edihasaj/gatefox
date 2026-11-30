@@ -18,7 +18,7 @@ export class AppServerExitedError extends Error {
   constructor(message = "Codex app-server exited") { super(message); }
 }
 /** Fixed vocabulary for stops the adapter started itself; an engine-initiated exit reports "none". */
-export type EngineStopReason = "session_end" | "idle" | "replaced" | "stdin_error" | "stream_error" | "spawn_error";
+export type EngineStopReason = "session_end" | "idle" | "replaced" | "stdin_error" | "stream_error" | "spawn_error" | "handback";
 export const object = (value: unknown): Message => value && typeof value === "object" && !Array.isArray(value) ? value as Message : {};
 export const isId = (value: unknown): value is Id => typeof value === "string" || typeof value === "number";
 
