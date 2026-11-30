@@ -86,6 +86,8 @@ diagnostics` groups non-routing RPC errors by `rejection` when it is more specif
 than `other` (and by `errorClass` otherwise); adapter routing errors stay grouped by
 their fixed `reason`.
 
+A `remoteControl/status/read` poll during a registered relay restart can find a missing socket or a socket with no listener. The adapter returns the RPC error, records `rpc_error`, and retries the connection. GlitchTip receives exceptions for other handshake failures and for explicit control operations that fail during the outage.
+
 Verified native file-read failures distinguish `file_not_found` from
 `path_permission_denied`. Native process startup distinguishes
 `spawn_path_missing` from `spawn_permission_denied`; a missing program and a
