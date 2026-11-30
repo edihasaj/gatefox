@@ -85,9 +85,19 @@ test("a registered relay keeps control requests out of the engine while its sock
   const files = await shimFiles({ serve: false }); const own = await privateHome(); const home = join(own.relayRoot, "su");
   await mkdir(join(home, "app-server-control"), { recursive: true, mode: 0o700 });
   await registered(home, files.value.stateDirectory, files.nativeHome);
+  const reported: string[] = [];
+  const collector = createServer(async (request, response) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(Buffer.from(chunk));
+    reported.push(JSON.parse(Buffer.concat(chunks).toString()).tags.where);
+    response.writeHead(200).end();
+  });
+  await new Promise<void>(resolve => collector.listen(0, "127.0.0.1", resolve));
+  const port = (collector.address() as { port: number }).port;
+  await writeFile(join(files.value.stateDirectory, "glitchtip.dsn"), `http://fixture@127.0.0.1:${port}/1`, { mode: 0o600 });
   let stop: (() => Promise<void>) | undefined;
   try {
-    const adapter_ = await adapter({ ...files.env, HOME: own.home }, files.backend, files.cli, files.config);
+    const adapter_ = await adapter({ ...files.env, HOME: own.home, GATEWAY_ERROR_REPORTS: "on" }, files.backend, files.cli, files.config);
     try {
       await adapter_.rpc("initialize", { clientInfo: { name: "Codex Desktop", version: "1" }, capabilities: {} });
       assert.equal((await adapter_.rpc("engine/info")).remoteControlDisabled, true, "registration suppresses the engine's startup control");
@@ -108,8 +118,12 @@ test("a registered relay keeps control requests out of the engine while its sock
         assert.equal(reply?.error, undefined, `${method} retries through the same adapter after the relay appears`);
         assert.equal((reply?.result as Message).transport, "relay");
       }
+      // An explicit operation during the outage proves the collector is active.
+      for (let i = 0; i < 50 && !reported.includes("rpc:remoteControl/enable"); i++) await delay(20);
+      assert.ok(reported.includes("rpc:remoteControl/enable"));
+      assert.ok(!reported.includes("rpc:remoteControl/status/read"), "a routine poll must not report a missing relay as a crash");
     } finally { await adapter_.close(); }
-  } finally { await stop?.(); files.close(); await rm(files.directory, { recursive: true, force: true }); await own.remove(); }
+  } finally { await stop?.(); collector.closeAllConnections(); await new Promise<void>(resolve => collector.close(() => resolve())); files.close(); await rm(files.directory, { recursive: true, force: true }); await own.remove(); }
 });
 
 test("an activation in progress already routes remote control to its registered relay", { skip: process.platform === "win32", timeout: 30000 }, async () => {
