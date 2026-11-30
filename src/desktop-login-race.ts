@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
-import { parseProcessTable } from "./health-desktop.js";
+import { desktopEngine, parseProcessTable } from "./health-desktop.js";
 import { telemetry } from "./telemetry.js";
 
 /**
@@ -16,9 +16,8 @@ import { telemetry } from "./telemetry.js";
  * never force-killed. Only fixed outcome words are recorded, never a path or a command line.
  */
 export const loginRaceWindowSeconds = 90;
+const engineStartupWaitMs = 5_000;
 const quitWaitMs = 15_000;
-const stockEngine = /^\S*\/CodexCLI\.app\/Contents\/MacOS\/codex(?:\s|$)/;
-const gatewayShim = /\scodex-shim(?:\s|$)/;
 
 export interface LoginRaceDeps {
   /** Runs one local command and returns its stdout (`ps` and `open` only). */
@@ -47,27 +46,40 @@ const alive = (deps: LoginRaceDeps, pid: number): boolean => { try { deps.kill(p
 
 export type LoginRaceOutcome = "none" | "relaunched" | "too_old" | "quit_timeout" | "failed";
 
+async function youngProcesses(deps: LoginRaceDeps, ...pids: number[]): Promise<boolean> {
+  const out = await deps.exec("/bin/ps", ["-o", "pid=,etime=", "-p", pids.join(",")]);
+  const ages = new Map(out.split("\n").flatMap(line => {
+    const match = /^\s*(\d+)\s+(\S+)\s*$/.exec(line);
+    return match ? [[Number(match[1]), etimeSeconds(match[2]!)] as const] : [];
+  }));
+  return pids.every(pid => (ages.get(pid) ?? Infinity) <= loginRaceWindowSeconds);
+}
+
 export async function recoverDesktopLoginRace(appPath: string, overrides: Partial<LoginRaceDeps> = {}): Promise<LoginRaceOutcome> {
   if (process.platform !== "darwin" && !overrides.exec) return "none";
   const deps = { ...localDeps, ...overrides };
   let outcome: LoginRaceOutcome = "failed";
   try {
-    const table = parseProcessTable(await deps.exec("/bin/ps", ["-axo", "pid=,ppid=,command="]));
+    const readTable = async () => parseProcessTable(await deps.exec("/bin/ps", ["-axo", "pid=,ppid=,command="]));
+    const table = await readTable();
     const main = `${appPath.replace(/\/+$/, "")}/Contents/MacOS/ChatGPT`;
     const apps = table.filter(entry => entry.command === main || entry.command.startsWith(`${main} `));
-    const children = (pid: number) => table.filter(entry => entry.ppid === pid);
-    const raced = apps.filter(app => !children(app.pid).some(child => gatewayShim.test(child.command))).flatMap(app => {
-      const engine = children(app.pid).find(child => stockEngine.test(child.command) && /\sapp-server(?:\s|$)/.test(child.command));
-      return engine ? [{ app, engine }] : [];
-    });
-    if (raced.length !== 1) return outcome = "none";
-    const { app, engine } = raced[0]!;
-    const ages = (await deps.exec("/bin/ps", ["-o", "pid=,etime=", "-p", `${app.pid},${engine.pid}`])).split("\n").flatMap(line => {
-      const match = /^\s*(\d+)\s+(\S+)\s*$/.exec(line); return match ? [[Number(match[1]), etimeSeconds(match[2]!)] as const] : [];
-    });
-    const age = (pid: number) => ages.find(([id]) => id === pid)?.[1];
-    const appAge = age(app.pid), engineAge = age(engine.pid);
-    if (appAge === undefined || engineAge === undefined || appAge > loginRaceWindowSeconds || engineAge > loginRaceWindowSeconds) return outcome = "too_old";
+    if (apps.length !== 1) return outcome = "none";
+    const app = apps[0]!;
+    let engine = desktopEngine(table, app.pid);
+    if (engine.adapter) return outcome = "none";
+    if (!engine.stock && await youngProcesses(deps, app.pid)) {
+      // A desktop app that started before the preset can spawn its utility process just after it.
+      for (let waited = 0; waited < engineStartupWaitMs; waited += 500) {
+        await deps.sleep(500);
+        const next = await readTable();
+        if (!next.some(entry => entry.pid === app.pid && entry.command === app.command)) return outcome = "none";
+        engine = desktopEngine(next, app.pid);
+        if (engine.stock || engine.adapter) break;
+      }
+    }
+    if (!engine.stock) return outcome = "none";
+    if (!await youngProcesses(deps, app.pid, engine.stock.pid)) return outcome = "too_old";
     deps.kill(app.pid, "SIGTERM");
     for (let waited = 0; alive(deps, app.pid); waited += 250) {
       if (waited >= quitWaitMs) return outcome = "quit_timeout";
