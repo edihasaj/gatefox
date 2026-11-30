@@ -41,6 +41,7 @@ import { AdapterRuntimeMetadata, type RuntimeMetadataSource } from "./adapter-ru
 import { requestedModel } from "./app-server-request-fields.js";
 import { executableRunsCodeMode } from "./codex-native-rows.js";
 import { replayCompletedDisplayItems } from "./executor-display-replay.js";
+import { rpcRejection } from "./rpc-rejection.js";
 
 type RpcConnection = AppServerConnection | SocketAppServerConnection | NativeRpcConnection;
 /**
@@ -63,6 +64,8 @@ function stopConnection(connection: RpcConnection, reason: EngineStopReason): vo
  * milliseconds, so this bounds the wedged case rather than delaying the normal one.
  */
 const hostControlDrainMs = 250;
+/** Chat reads that change nothing, so one cut by a closed engine or host connection may be asked again (see `request`). */
+const retriedReads: ReadonlySet<string> = new Set(["thread/read", "thread/attachment/list", "thread/queue/list", "thread/turns/list"]);
 
 /** A stable native connection plus gateway generations pinned to loaded chats. */
 export class AppServerBackends {
@@ -1011,7 +1014,22 @@ export class AppServerBackends {
     });
   }
   /** `hint` decides a thread/start; every other request follows the chat's binding, owner or classification. */
+  /**
+   * A read of a chat whose engine or host connection closed while the read was waiting is asked once more: the second
+   * attempt finds the chat's executor gone and re-attaches it, or looks it up again on a live host connection. Only reads
+   * are asked again; anything that may have changed a chat already reached its engine and keeps its error. Before this,
+   * a reconnecting app's sidebar reads that were cut this way failed (`rpc_error` engine_closed) without a re-attach.
+   */
   async request(method: string, params: Message, hint?: EngineHint): Promise<Message> {
+    try { return await this.route(method, params, hint); }
+    catch (error) {
+      if (this.closing || !retriedReads.has(method) || typeof params.threadId !== "string" || this.ephemeralThreads.has(params.threadId)
+        || rpcRejection(method, error) !== "engine_closed") throw error;
+      telemetry("engine_read_retried", { method });
+      return this.route(method, params, hint);
+    }
+  }
+  private async route(method: string, params: Message, hint?: EngineHint): Promise<Message> {
     if (method === "initialize") {
       const result = await this.native.request(method, params); this.initialized = params;
       if (!this.nativeStatus && !this.closing) {

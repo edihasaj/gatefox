@@ -472,7 +472,14 @@ export async function startExecutionHost(options: ExecutionHostOptions): Promise
         let message: Message;
         try { message = object(JSON.parse(bytes.toString())); } catch { client.close(1007, "Invalid JSON"); return; }
         if (!isId(message.id) || typeof message.method !== "string" || ids.has(message.id)) { client.close(1008, "Invalid control request"); return; }
-        if (pending >= 64) { client.close(1013, "Execution control busy"); return; }
+        if (pending >= 64) {
+          // Refuse this one request and keep the connection: closing it would drop every generation lease the adapter holds
+          // and fail all of its other waiting requests, which is what made a reconnecting app's sidebar take minutes. The
+          // reply is bounded like any other; a peer that floods past it is closed.
+          if (client.bufferedAmount > maxFrame) { client.close(1013, "Execution control busy"); return; }
+          client.send(JSON.stringify({ id: message.id, error: { code: -32000, message: "Execution control busy; ask again shortly" } }), error => { if (error) client.terminate(); });
+          return;
+        }
         const id = message.id; ids.add(id); pending++;
         const status = message.method === "execution/status" || message.method === "execution/probe";
         const run = async () => {
