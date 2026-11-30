@@ -41,8 +41,10 @@ That app keeps its stock engine: gateway chats are missing on that Mac, and the 
 can take the Mac's single remote-control connection from the [native relay](native-remote.md),
 so the phone loses the gateway models and every turn fails with "model isn't available".
 
-Right after the preset sets the variable, the daemon checks the process table once. When the
-app named by the service plan runs a stock `app-server` child and no `codex-shim` child, and
+Right after the preset sets the variable, the daemon checks the process table. If a new app
+has started without an engine, the daemon waits up to five seconds for it. When the app
+named by the service plan runs a stock `app-server` and no `codex-shim` in its process tree,
+including engines launched through an Electron utility process, and
 both the app and that engine started at most 90 seconds ago, it sends the app SIGTERM (a
 normal quit), waits up to 15 seconds and reopens it with `/usr/bin/open`. The new app finds
 the variable and starts through the gateway, and the relay reconnects. An older app, an app

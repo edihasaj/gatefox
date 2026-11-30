@@ -9,10 +9,9 @@ import type { Exec, Finding } from "./health-types.js";
  * before the gateway did, keeps its stock engine until it is quit and reopened.
  *
  * The answer comes from the process table alone (`ps` pid, ppid and command, through the same
- * injectable command seam the app check uses). The app's own children tell the two engines apart:
- * a gatewayed app has a `codex-shim` child of the installed gateway, a stock app a direct
- * `CodexCLI.app/.../codex ... app-server` child. The helper children (`Codex (Service)`,
- * `Codex (Renderer)`) and the `exec-server` child say nothing about it. No process's environment
+ * injectable command seam the app check uses). The app can start `codex-shim` or its stock
+ * `app-server` directly or through an Electron utility process. Helper processes and
+ * `exec-server` are insufficient to identify the engine. No process's environment
  * is read, and no command line reaches a report.
  */
 const run = promisify(execFile);
@@ -22,7 +21,7 @@ export const stockEngineReason = "ChatGPT started before the gateway (for exampl
 
 const psCommand = "/bin/ps";
 const psArguments = ["-axo", "pid=,ppid=,command="];
-const gatewayShim = /^\S*\/current\/runtime\/bin\/node\s+\S*\/current\/package\/dist\/cli\.js\s+codex-shim(?:\s|$)/;
+const gatewayShim = /^\S*\/(?:runtime|app-runtime)\/bin\/node\s+\S*\/package\/dist\/cli\.js\s+codex-shim(?:\s|$)/;
 const stockEngine = /^\S*\/CodexCLI\.app\/Contents\/MacOS\/codex(?:\s|$)/;
 
 interface ProcessEntry { pid: number; ppid: number; command: string }
@@ -35,6 +34,25 @@ export function parseProcessTable(out: string): ProcessEntry[] {
     const match = /^\s*(\d+)\s+(\d+)\s+(\S.*)$/.exec(line);
     return match ? [{ pid: Number(match[1]), ppid: Number(match[2]), command: match[3]! }] : [];
   });
+}
+
+/** Only engines in this app's process tree count, including those launched by a helper. */
+export function desktopEngine(table: ProcessEntry[], pid: number): { adapter: boolean; stock?: ProcessEntry } {
+  const children = new Map<number, ProcessEntry[]>();
+  for (const entry of table) {
+    const siblings = children.get(entry.ppid);
+    if (siblings) siblings.push(entry); else children.set(entry.ppid, [entry]);
+  }
+  const descendants = [...(children.get(pid) ?? [])], seen = new Set([pid]);
+  let stock: ProcessEntry | undefined;
+  for (const child of descendants) {
+    if (seen.has(child.pid)) continue;
+    seen.add(child.pid);
+    if (gatewayShim.test(child.command)) return { adapter: true };
+    if (stockEngine.test(child.command) && /\sapp-server(?:\s|$)/.test(child.command)) stock ??= child;
+    descendants.push(...(children.get(child.pid) ?? []));
+  }
+  return { adapter: false, stock };
 }
 
 /** Whether the desktop receipt names a wrapper, which is what an active registration leaves. */
@@ -62,8 +80,7 @@ export async function desktopFindings(stateDirectory: string, appPath: string, d
   const main = `${appPath.replace(/\/+$/, "")}/Contents/MacOS/ChatGPT`;
   const apps = table.filter(entry => entry.command === main || entry.command.startsWith(`${main} `));
   if (!apps.length) return [{ level: "info", reason: "ChatGPT not running" }];
-  const children = (pid: number) => table.filter(entry => entry.ppid === pid);
-  if (apps.some(app => children(app.pid).some(child => gatewayShim.test(child.command)))) return [];
-  const stock = apps.some(app => children(app.pid).some(child => stockEngine.test(child.command) && /\sapp-server(?:\s|$)/.test(child.command)));
-  return stock ? [{ level: "warn", reason: stockEngineReason }] : [];
+  const engines = apps.map(app => desktopEngine(table, app.pid));
+  return !engines.some(engine => engine.adapter) && engines.some(engine => engine.stock)
+    ? [{ level: "warn", reason: stockEngineReason }] : [];
 }

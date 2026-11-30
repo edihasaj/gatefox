@@ -50,6 +50,14 @@ test("a gatewayed ChatGPT, or one still starting, says nothing", async () => {
   assert.deepEqual(await desktopFindings("/state", app, { readFile: registered, exec: seam(table(main(500), helpers(500)[2]!)).exec }), []);
 });
 
+test("the desktop check sees the stock engine and signed-runtime adapter behind a utility process", async () => {
+  const helper = `501 500 ${app}/Contents/Frameworks/Codex Framework.framework/Helpers/Codex (Aperitif).app/Contents/MacOS/Codex (Aperitif) --type=utility`;
+  const rows = table(main(500), helper, stock(501));
+  assert.deepEqual(await desktopFindings("/state", app, { readFile: registered, exec: seam(rows).exec }), [{ level: "warn", reason: stockEngineReason }]);
+  const shim = gatewayed(501).replace(/^510 /, "511 ").replace("/current/runtime/bin/node", "/app-runtime/bin/node");
+  assert.deepEqual(await desktopFindings("/state", app, { readFile: registered, exec: seam(rows + table(shim)).exec }), []);
+});
+
 test("a stock engine under another process, or a lookalike, is not ChatGPT's", async () => {
   const other = [`900 1 /Applications/ChatGPT.app/Contents/MacOS/ChatGPT-helper`, `901 777 ${engine} app-server`, stock(5000)];
   assert.deepEqual(await desktopFindings("/state", app, { readFile: registered, exec: seam(table(...other)).exec }), [{ level: "info", reason: "ChatGPT not running" }]);
