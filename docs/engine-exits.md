@@ -119,8 +119,10 @@ pending request retains its RPC error without filing a separate exception.
   engines because it was idle after an app install), `"replaced"` (an old
   gateway generation with no loaded chats making room for a new one),
   `"spawn_error"` (the process could not be started, or it never finished
-  `initialize`), `"stdin_error"`, or `"stream_error"` (a broken pipe or stream
-  on a process that stayed alive).
+  `initialize`), `"stdin_error"`, `"stream_error"` (a broken pipe or stream
+  on a process that stayed alive), or `"handback"` (an idle private native engine
+  stopped so the shared host can take the native home back, see
+  [native handback](native-handback.md)).
 
 The event carries no stderr text, paths, thread ids or arguments — only the
 fields above. Only a process the adapter spawned can say why it stopped: the

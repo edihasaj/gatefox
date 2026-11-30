@@ -6,7 +6,10 @@ import { AppServerConnection, isId, object, type EngineStopReason, type Id, type
 import { DesktopCatalog } from "./desktop-catalog.js";
 import { gatewayEngineHome, gatewayEnvironment } from "./gateway-engine-home.js";
 import { ExecutionHostClient, awaitHostNativeOwnership, nativeFallbackReason, privateEnginesHoldNativeHome, type NativeFallbackReason, type NativeLaunchRecord } from "./execution-host-client.js";
-import { nothingToJoin, type PrivateNativeLease } from "./native-execution-host-storage.js";
+import { handbackPending, nothingToJoin, type PrivateNativeLease } from "./native-execution-host-storage.js";
+import { NativeHandback } from "./native-handback.js";
+import { executionHostHome } from "./execution-host-storage.js";
+import type { ServicePlan } from "./service-plan.js";
 import { privateNativeOwnership, refusedFallback, underPrivateLease } from "./native-fallback.js";
 import { SocketAppServerConnection } from "./socket-app-server-connection.js";
 import type { ExecutionDescriptor, ExecutionRecord } from "./execution-host-engine.js";
@@ -64,6 +67,8 @@ function stopConnection(connection: RpcConnection, reason: EngineStopReason): vo
  * milliseconds, so this bounds the wedged case rather than delaying the normal one.
  */
 const hostControlDrainMs = 250;
+/** How long a new adapter waits for the host while the private engines hand the native home back (docs/native-handback.md). */
+const handbackWaitMs = 25_000;
 /** Chat reads that change nothing, so one cut by a closed engine or host connection may be asked again (see `request`). */
 const retriedReads: ReadonlySet<string> = new Set(["thread/read", "thread/attachment/list", "thread/queue/list", "thread/turns/list"]);
 
@@ -100,6 +105,9 @@ export class AppServerBackends {
   private readonly nativeTurns = new NativeTurnTracker();
   /** Native chats this session started, resumed or forked and still has loaded; a host reconnect resumes them on the new engine. */
   private readonly nativeLoaded = new Set<string>();
+  /** Native requests this session has sent and not yet seen answered; a handback waits for none. */
+  private nativeInFlight = 0;
+  private handback?: NativeHandback;
   private readonly projectTrust = new WeakMap<RpcConnection, ProjectTrustPolicy>();
   private nativeExitPending?: Promise<void>;
   private leaseReleased?: Promise<void>;
@@ -136,9 +144,16 @@ export class AppServerBackends {
     // under the native-home lease, taken before it is spawned and held until it exits (or given back if the spawn never happens).
     const privateNative = async (fallback?: NativeFallbackReason) => {
       const lease = await privateNativeOwnership(configPath, nativeHome, executable, fallback, plan);
-      const backend = await underPrivateLease(lease, () => new AppServerBackends(executable, args, config, settings, overrides, catalog, emit, onNativeExit, configPath, undefined, lease),
-        value => (value.native as AppServerConnection).pid ?? 0);
-      backend.sharedGateway = plan ? plan.sharedExecutors === true : undefined; return backend;
+      // A fallback engine on a home the host shares can later move to the host's engine in place (docs/native-handback.md).
+      const movable = lease && configPath && plan?.sharedNativeExecutor === true && fallback !== undefined ? { socketPath: undefined as string | undefined } : undefined;
+      const factory: NativeConnectionFactory | undefined = movable && ((nativeArgs, onMessage, onExit) => new ReconnectingNativeConnection(exit => movable.socketPath
+        ? new SharedNativeConnection(movable.socketPath, onMessage, exit, process.cwd())
+        : new AppServerConnection(executable, nativeArgs, onMessage, exit, nativeEnvironment(), "native"), onExit));
+      const backend = await underPrivateLease(lease, () => new AppServerBackends(executable, args, config, settings, overrides, catalog, emit, onNativeExit, configPath, factory, lease),
+        value => value.enginePid(value.native));
+      backend.sharedGateway = plan ? plan.sharedExecutors === true : undefined;
+      if (movable && plan) backend.startHandback(movable, nativeHome, plan);
+      return backend;
     };
     if (object(plan).sharedNativeExecutor !== true) return privateNative();
     let client: ExecutionHostClient | undefined; let backend: AppServerBackends | undefined;
@@ -171,11 +186,12 @@ export class AppServerBackends {
           try { joined = await privateNative(fallback); }
           catch (refusal) {
             // No private engine was left to join (they ended, or the refusal came from a busy lock): the host may take the
-            // home now, so it is asked once more; a second refusal fails the connection.
-            if (!nothingToJoin(refusal) || signal?.aborted) throw refusedFallback(fallback, error, refusal);
+            // home now, so it is asked once more; a second refusal fails the connection. While the holders hand the home
+            // back to the host, this adapter waits for the host instead of joining them (docs/native-handback.md).
+            if (!(nothingToJoin(refusal) || handbackPending(refusal)) || signal?.aborted) throw refusedFallback(fallback, error, refusal);
           }
           if (joined) { client!.close(); client = undefined; return joined; }
-          record = await acquire();
+          record = await awaitHostNativeOwnership(acquire, async () => false, signal, handbackWaitMs) ?? await acquire();
         }
       }
       // The socket follows the engine the host last handed out, so a reconnect after a host restart joins the new one.
@@ -195,7 +211,7 @@ export class AppServerBackends {
   constructor(private readonly executable: string, private readonly args: string[], private readonly config: GatewayConfig,
     private readonly settings: Message, private readonly overrides: Message, private readonly catalog: DesktopCatalog,
     private readonly emit: (message: Message, engine?: ChatKind) => Promise<void>, private readonly onNativeExit: () => void, private readonly configPath?: string,
-    nativeFactory?: NativeConnectionFactory, private readonly nativeLease?: PrivateNativeLease) {
+    nativeFactory?: NativeConnectionFactory, private nativeLease?: PrivateNativeLease) {
     this.identity = new ChatIdentity(config.stateDirectory, resolve(process.env.CODEX_HOME || homedir() + "/.codex"));
     this.args = normalizeCodexFeatureArgs(args, settings);
     this.settings = normalizeCodexFeatureConfig(settings);
@@ -212,7 +228,8 @@ export class AppServerBackends {
       : new AppServerConnection(executable, nativeArgs, message => this.forward(this.native, message), exited, nativeEnvironment(), "native");
   }
   /** One engine process always gets exactly one exit record, with the reason it stopped for. */
-  private reportEngineExit(connection: RpcConnection, activeTurns: number): void {
+  private reportEngineExit(wrapped: RpcConnection, activeTurns: number): void {
+    const connection = wrapped instanceof ReconnectingNativeConnection ? wrapped.current : wrapped;
     if (!(connection instanceof AppServerConnection)) return; // A host-owned shared engine has no process to explain here.
     const facts = connection.exitFacts;
     telemetry("engine_exit", { engine: connection.engine, code: facts.code, signal: facts.signal, uptimeMs: facts.uptimeMs,
@@ -269,6 +286,48 @@ export class AppServerBackends {
   private watchHostControl(control: ExecutionHostClient): void {
     void control.exited.then(() => { if (this.nativeHost?.client === control) this.hostControlLost(); }).catch(() => {});
   }
+  /** The pid of a private native engine process (also inside a movable connection), or 0 for a socket to the host's engine. */
+  enginePid(connection: RpcConnection): number {
+    const engine = connection instanceof ReconnectingNativeConnection ? connection.current : connection;
+    return engine instanceof AppServerConnection ? engine.pid ?? 0 : 0;
+  }
+  /**
+   * Watches for the moment every private engine on the native home is idle, so this session's private engine can move to the
+   * host's engine in place (docs/native-handback.md). `target` is where the movable native connection points next.
+   */
+  private startHandback(target: { socketPath?: string }, nativeHome: string, plan: ServicePlan): void {
+    const connection = this.native; const configPath = this.configPath;
+    if (!(connection instanceof ReconnectingNativeConnection) || !configPath) return;
+    const acquireArgs = nativeArguments(this.args, this.overrides);
+    this.handback = new NativeHandback({
+      connection, target, nativeHome, hostHome: executionHostHome(configPath, nativeHome), signal: this.stopped.signal,
+      lease: () => this.nativeLease,
+      idle: () => this.reconnectEligible() && this.nativeInFlight === 0 && ![...this.approvals.values()].some(approval => !approval.connection.closed),
+      initialized: () => this.initialized,
+      loadedThreads: () => [...this.nativeLoaded],
+      discover: async signal => {
+        const client = await ExecutionHostClient.discover(configPath, nativeHome, this.executable, "native", false, signal);
+        if (client && this.sharedGateway && !client.capabilities.includes("gateway")) { client.close(); return undefined; }
+        return client;
+      },
+      acquire: client => client.acquireNative(acquireArgs, dirname(nativeHome)),
+      drained: async engine => {
+        this.reportEngineExit(engine, 0);
+        const lease = this.nativeLease; this.nativeLease = undefined;
+        await lease?.release().catch(() => {});
+      },
+      adopt: (client, record) => {
+        this.nativeHost = { client, record }; this.watchHostControl(client);
+        connection.reconnect = replacement => this.reconnectHost(replacement, target, acquireArgs, nativeHome);
+      },
+      rejoinPrivate: async () => {
+        const lease = await privateNativeOwnership(configPath, nativeHome, this.executable, "native_owner", plan);
+        if (!lease) throw new Error("A private native engine needs a native-home lease");
+        this.nativeLease = lease; return lease;
+      },
+      enginePid: engine => this.enginePid(engine),
+    });
+  }
   /** A host restart is survivable while the app is initialized and no native turn is running: nothing in flight is cut. */
   private reconnectEligible(): boolean {
     return !this.closing && this.initialized !== undefined && this.nativeTurns.active.size === 0
@@ -290,7 +349,7 @@ export class AppServerBackends {
    * The engine half of a host restart: replay the app's `initialize` and every loaded native chat on the restarted host's
    * engine, then adopt the new control connection. Gateway chats re-attach on their next request, as after any host restart.
    */
-  private async reconnectHost(replacement: () => NativeRpcConnection, target: { socketPath: string }, acquireArgs: string[], nativeHome: string): Promise<NativeRpcConnection | undefined> {
+  private async reconnectHost(replacement: () => NativeRpcConnection, target: { socketPath?: string }, acquireArgs: string[], nativeHome: string): Promise<NativeRpcConnection | undefined> {
     const old = this.nativeHost?.client; const configPath = this.configPath;
     if (!old || !configPath || this.closing) return undefined;
     const started = Date.now(); const threads = [...this.nativeLoaded];
@@ -356,9 +415,10 @@ export class AppServerBackends {
     const revision = this.nativeTurns.revision;
     // A service-owned SDK lacks the desktop app's file grants, so attachments are staged for it.
     const native = this.native;
+    this.nativeInFlight++;
     const result = await this.trustedRequest(native, method, params, () => native.shared
       ? withStagedQueueInput(this.config.stateDirectory, method, params, staged => native.request(method, staged))
-      : native.request(method, params), process.cwd());
+      : native.request(method, params), process.cwd()).finally(() => { this.nativeInFlight--; });
     this.identity.learnReply(method, result);
     if (["thread/unsubscribe", "thread/delete", "thread/archive"].includes(method) && nativeId(params.threadId)) {
       this.nativeTurns.delete(params.threadId); this.nativeTurns.revision++; this.nativeLoaded.delete(params.threadId);
@@ -1194,7 +1254,7 @@ export class AppServerBackends {
   }
   /** Why the session ends travels to every owned engine; a plain call stays "session_end" for the adapter's own shutdown. */
   async stop(reason: EngineStopReason = "session_end"): Promise<void> {
-    this.closing = true; this.stopped.abort(); this.finishNativeClosing(); stopConnection(this.native, reason);
+    this.closing = true; this.stopped.abort(); this.handback?.stop(); this.finishNativeClosing(); stopConnection(this.native, reason);
     await this.nativeStatus?.stop();
     await this.chatList.stop();
     this.nativeHost?.client.close();

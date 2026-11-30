@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.4.0 — 2026-11-30
+
+- A Mac whose shared host came back after an outage no longer keeps every chat on private native engines for days. While any private engine held the native home, each new app or SSH session joined it, so the host refused native ownership indefinitely (`native_acquire` with `refused_owner`, seen on one Mac since 24 November). Now, once every private engine has been idle for a minute, they stop together and each session moves to the host's engine in place, with its chats resumed and no session ended or restarted. A busy session vetoes the move, a move that does not finish starts a private engine again, and new sessions wait briefly for the host meanwhile. Recorded as `native_handback`. See `docs/native-handback.md`.
+
 ## 2.3.9 — 2026-11-30
 
 - A shared engine dropping its socket no longer sends one GlitchTip exception for every request that was in flight (HARNESS-GATEWAY-V, -17, -14, -9 and -10). Those requests now fail with the same text as before and are recorded once as engine exit telemetry, as they already were for a child-process engine, and a genuine socket fault such as an invalid frame or an overflowing send queue is reported once per connection as `engine_socket`. Request timeouts are still reported.

@@ -238,6 +238,8 @@ export class ExecutionHostClient {
     }
     return records;
   }
+  /** Whether the host owns the native home now. Its status is answered at once, outside the host's queue. */
+  async nativeHomeOwned(): Promise<boolean> { return (await this.connection.request("execution/status", {})).nativeHomeOwned === true; }
   async release(revision: string): Promise<void> { await this.connection.request("execution/release", { revision }); }
   private async codeModeAlreadyEnabled(): Promise<boolean> {
     const receipt = await readOwnerRecord(resolve(this.home, "owner.json")); const native = receipt.owner?.native;
