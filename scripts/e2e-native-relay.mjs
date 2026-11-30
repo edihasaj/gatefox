@@ -7,7 +7,7 @@
 // folder under --root with fake ChatGPT tokens, and on macOS the run re-executes itself in a sandbox that refuses every
 // connection off this machine. Nothing real is registered or activated.
 //
-//   node scripts/e2e-native-relay.mjs --root /tmp/gwrl-1 [--relay PATH] [--codex PATH] [--gateway dist/cli.js]
+//   node scripts/e2e-native-relay.mjs --root /tmp/gwrl-1 [--relay PATH] [--codex PATH] [--gateway dist/cli.js] [--retained-relay]
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -26,7 +26,7 @@ import { isStale, ownSocket, sdkSocketName } from './stale-sockets.mjs';
 const app = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex';
 const { values: v } = parseArgs({ options: { root: { type: 'string' }, relay: { type: 'string', default: '.state/native-relay-build/artifact/gateway-native-relay' },
   codex: { type: 'string', default: app }, gateway: { type: 'string', default: 'dist/cli.js' }, 'expect-unfiltered-gateway-listing': { type: 'boolean' },
-  'no-sandbox': { type: 'boolean' }, 'shared-native-plan': { type: 'boolean' } } });
+  'no-sandbox': { type: 'boolean' }, 'shared-native-plan': { type: 'boolean' }, 'retained-relay': { type: 'boolean' } } });
 assert.ok(v.root, 'Missing --root');
 // Outbound connections are refused off this machine for the whole run, children included.
 if (process.platform === 'darwin' && !v['no-sandbox'] && process.env.GATEWAY_E2E_SANDBOXED !== '1') {
@@ -282,8 +282,10 @@ try {
   assert.ok(String(initialized.userAgent ?? '').includes('0.163.0-alpha.10.2') || engineVersion !== 'codex-cli 0.163.0-alpha.10.2', 'the session runs the real 0.163 engine');
   const relayStatus = await a.rpc('remoteControl/status/read');
   assert.equal(relayStatus.status, 'connected'); assert.equal(relayStatus.environmentId, 'env-relay-e2e');
-  const remoteDevices = await a.rpc('remoteControl/client/list', { environmentId: relayStatus.environmentId });
-  assert.deepEqual(remoteDevices.data.map(device => device.clientId), ['fixture-phone']);
+  if (!v['retained-relay']) {
+    const remoteDevices = await a.rpc('remoteControl/client/list', { environmentId: relayStatus.environmentId });
+    assert.deepEqual(remoteDevices.data.map(device => device.clientId), ['fixture-phone']);
+  }
   const models = await a.rpc('model/list', {});
   assert.ok(models.data.some(model => model.id === 'fixture/gateway' || model.model === 'fixture/gateway'), 'the router adds gateway models to the phone list');
   check('router_answers_phone', { userAgentEngine: String(initialized.userAgent ?? '').match(/\d+\.\d+\.\d+[^\s;)]*/)?.[0] ?? null, models: models.data.length });
