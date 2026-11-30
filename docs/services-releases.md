@@ -161,22 +161,44 @@ rule and its maintenance window. Each move is logged as `self_upgrade` with `mod
 ## The host waits while an app is attached
 
 The quiet host move (above) restarts the execution host, which closes every attached
-app's control connection: the adapter then ends its session, and ChatGPT 26.1029 restarts
-with "hit a snag" (MacBook Pro, 4 Nov 2026, at the 1.6.1 install). Since 1.6.2 the
-controller holds that move while an app is attached, meaning a desktop adapter or an SSH
-listener is running (one `ps` scan every 15 s; an unreadable list counts as attached). It
-does this by making the keeper's quiet grace never elapse, which keepers older than the
-controller already read, so it takes effect at the live controller swap without a
-restart. A new controller starts held and releases the hold only once its first scan
-finds no app attached, because a release can have outwaited the grace long before the
-swap. Until 1.7.1 the hold was open in those moments: installing 1.7.1 moved the host
-of a Mac with 14 loaded chats 2 seconds after the swap (6 Nov 2026). The host still moves when no app is attached (the strict idle move), at the next
-natural start, and at once when it refuses a newer adapter (the urgent skew move is never
-held). A held host is logged once per release as `execution_host_upgrade_waiting` with
+app's control connection. Before 1.6.2 the adapter then ended its session, and ChatGPT
+26.1029 restarted with "hit a snag" (MacBook Pro, 4 Nov 2026, at the 1.6.1 install). So
+since 1.6.2 the controller holds that move while an app is attached, meaning a desktop
+adapter or an SSH listener is running (one `ps` scan every 15 s). It does this by making
+the keeper's quiet grace never elapse, which keepers older than the controller already
+read, so it takes effect at the live controller swap without a restart. A new controller
+starts held and releases the hold only once its first scan answers, because a release
+can have outwaited the grace long before the swap. Until 1.7.1 the hold was open in
+those moments: installing 1.7.1 moved the host of a Mac with 14 loaded chats 2 seconds
+after the swap (6 Nov 2026).
+
+An adapter of 1.6.2 or later survives the move (see below), and the quiet move already
+requires that no turn runs. Since 2.4.1 the hold therefore waits only for an attached app
+that may not survive it:
+
+| Attached app | Holds the quiet host move? |
+| --- | --- |
+| Release 1.6.2 or later | No |
+| Release older than 1.6.2 | Yes |
+| Release that cannot be told: a run from a checkout, or a process `lsof` could not read | Yes, until a later scan reads it |
+| A process list that cannot be read | Yes |
+
+The release is the one whose `releases/<v>/.gateway-release` marker the process holds
+open (`lsof -a -p <pid> -Ffdn`), because an app started through the `current` link names
+no release on its command line. When it holds several, the oldest decides. A process's
+release never changes, so each process is looked up once, by pid and start time; on a
+Mac at load 250 one lookup took 5 to 9 s, and a scan still running skips the next one.
+Before 2.4.1 the hold waited for every app to leave, and on Macs whose ChatGPT and SSH
+listeners stayed connected the host ran six-day-old code (30 Nov 2026). The controller
+swaps live, so a Mac picks up this rule at its next install without a restart.
+
+The host still moves when no app is attached (the strict idle move), at the next natural
+start, and at once when it refuses a newer adapter (the urgent skew move is never held).
+A held host is logged once per release as `execution_host_upgrade_waiting` with
 `reason: app_attached`, and the service status carries `hostMoveHeld: true`.
 `gateway rollout` then verifies the host against the release it runs, and counts it ready
-only while that release ships the installed release's gateway SDK. Host-side fixes in a
-release therefore reach a Mac when its apps disconnect or the Mac restarts.
+only while that release ships the installed release's gateway SDK. Adapter-side fixes
+still reach an app when ChatGPT next launches (see below).
 
 An attached app also survives a host restart that does happen (an unhealthy-host
 restart, a service restart, a crash) while none of its native turns is running: the
