@@ -2,7 +2,8 @@
 
 ## 2.3.6 — 2026-11-29
 
-- GateFox's native relay answers the desktop app's device list and revoke requests.
+- The desktop adapter sends device list and revoke requests in the format accepted
+  by the installed native relay.
 - ChatGPT login recovery recognizes an app-server launched through an Electron
   utility process, including when the engine starts just after the login preset.
 
