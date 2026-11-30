@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { digest, verifiedBackend } from './macos-app-backend.mjs';
 import { backendAsset } from './release-names.mjs';
+import { appZipArguments, commandTimeout } from './macos-zip.mjs';
 
 const BACKEND = 'Contents/Resources/backend';
 const BUILD_RECEIPT = 'Contents/Resources/app-build.json';
@@ -66,7 +67,7 @@ Options:
 `;
 
 function command(binary, args) {
-  const timeout = binary === 'xcrun' && args[0] === 'notarytool' ? 20 * 60_000 : 30_000;
+  const timeout = commandTimeout(binary, args);
   const result = spawnSync(binary, args, { encoding: 'utf8', timeout, stdio: ['ignore', 'pipe', 'pipe'] });
   if (result.error || result.status !== 0) throw new Error(`${binary} failed`);
   return { stdout: result.stdout ?? '', stderr: result.stderr ?? '' };
@@ -273,7 +274,7 @@ function verifySeal(run, app, targets, expectedTeam) {
 }
 
 function archiveApp(run, app, archive) {
-  run('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', app, archive]);
+  run('ditto', appZipArguments(app, archive));
   try { chmodSync(archive, 0o600); } catch { /* ditto may be mocked during tests. */ }
 }
 

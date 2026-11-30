@@ -7,7 +7,8 @@ import { basename, dirname, join } from 'node:path';
 import test from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { assertReleaseContext, assertRemoteProduction, assertRemoteTag, assertVersionLockfile, finalJson, inspectFinalZip,
-  defaultRun, parseArgs, publishRelease, releaseAssets, releaseNotes, releaseTag, releaseMacosApp, scrubFailureTail, validateBackendArchive, verifyUploadedAssets } from '../release-macos-app.mjs';
+  defaultRun, parseArgs, publishRelease, validateFinalZip, releaseAssets, releaseNotes, releaseTag, releaseMacosApp, scrubFailureTail, validateBackendArchive, verifyUploadedAssets } from '../release-macos-app.mjs';
+import { ARCHIVE_TIMEOUT_MS, BUILD_STEP_TIMEOUT_MS, DEFAULT_STEP_TIMEOUT_MS, SIGN_STEP_TIMEOUT_MS } from '../macos-zip.mjs';
 import { classifyFixtureError, evidenceRoot, fixtureCommand } from '../e2e-app-updates.mjs';
 
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -414,6 +415,43 @@ test('publishes only after the full draft digest check and preserves failed draf
   assert.throws(() => publishRelease({ version: '0.5.4', head: 'a'.repeat(40), stage, cwd: directory, run: publishRun }),
     /verification failed/);
   assert.deepEqual(events, ['draft']);
+});
+
+test('a slow host gets long limits for the build, the signer and the final ZIP extraction', { skip: process.platform !== 'darwin' }, () => {
+  const directory = repo();
+  const source = assertReleaseContext({ cwd: directory, run });
+  const assets = mkdtempSync(join(tmpdir(), 'gateway-app-release-timeouts-'));
+  const fixture = backendArchive(assets, { source });
+  const app = appFixture(assets, source, fixture.sha256);
+  const timeouts = {};
+  const fakeRun = (command, args, options = {}) => {
+    if (command === process.execPath && args[0] === 'scripts/build-macos-app.mjs') {
+      timeouts.build = options.timeout;
+      return { status: 0, stdout: `${JSON.stringify({ app, archive: '/tmp/unsigned.zip', backendVersion: '0.5.4', signedForDistribution: false })}\n`, stderr: '' };
+    }
+    if (command === process.execPath && args[0] === 'scripts/sign-macos-app.mjs') {
+      timeouts.sign = options.timeout;
+      throw new Error('stop after signing');
+    }
+    return run(command, args, options);
+  };
+  assert.throws(() => releaseMacosApp({ backendArchive: fixture.archive, backendSha256: fixture.sha256,
+    identity: 'A'.repeat(40), profile: 'asc-notary', publish: false }, { cwd: directory, run: fakeRun }), /stop after signing/);
+  assert.equal(timeouts.build, BUILD_STEP_TIMEOUT_MS);
+  assert.equal(timeouts.sign, SIGN_STEP_TIMEOUT_MS);
+  assert.ok(timeouts.build > DEFAULT_STEP_TIMEOUT_MS);
+
+  const zipDirectory = mkdtempSync(join(tmpdir(), 'gateway-app-release-zip-timeout-'));
+  const zipApp = join(zipDirectory, 'GateFox.app');
+  write(join(zipApp, 'Contents/Resources/fixture'), 'fixture');
+  const archive = join(zipDirectory, 'app.zip');
+  run('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', '--zlibCompressionLevel', '1', zipApp, archive]);
+  const extracted = [];
+  const result = validateFinalZip({ archive, directory: zipDirectory, run: (command, args, options) => {
+    extracted.push([command, args[0], options.timeout]); return run(command, args, options);
+  } });
+  rmSync(result.extraction, { recursive: true, force: true });
+  assert.deepEqual(extracted, [['ditto', '-x', ARCHIVE_TIMEOUT_MS]]);
 });
 
 test('accepts AppleDouble metadata from ditto signed archives', { skip: process.platform !== 'darwin' }, () => {
