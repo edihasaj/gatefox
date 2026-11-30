@@ -1,10 +1,13 @@
 # Changelog
 
-## 2.3.8 — 2026-11-30
+## 2.3.9 — 2026-11-30
 
-## Unreleased
+- A shared engine dropping its socket no longer sends one GlitchTip exception for every request that was in flight (HARNESS-GATEWAY-V, -17, -14, -9 and -10). Those requests now fail with the same text as before and are recorded once as engine exit telemetry, as they already were for a child-process engine, and a genuine socket fault such as an invalid frame or an overflowing send queue is reported once per connection as `engine_socket`. Request timeouts are still reported.
 - The in-app updater no longer reports a correctly signed app as "not signed" when the Mac is busy. Whole-bundle `codesign --verify --deep` and the Gatekeeper `spctl --assess` were stopped after 30 seconds, and on a Mac at load 77-90 a good signature took 45.6 seconds, so `status` and the 2.3.7 rollout failed with `unsafe_installation`. Those two checks now get 5 minutes and archive extraction 15 minutes, matching the release scripts, while single-binary checks keep 30 seconds and no signature, team, identifier or Gatekeeper check is relaxed. A check stopped by its limit is now answered with the existing `busy` code instead of `unsafe_installation`. See `docs/macos-updates.md`.
 - A native relay that accepts a connected-machine control request and never answers, such as the desktop's `remoteControl/client/list` device poll, no longer leaves every later poll waiting another 45 seconds and sending its own GlitchTip exception. After the first timeout the adapter closes that relay connection, fails the requests waiting on it, and reconnects after one second; GlitchTip receives one `NativeControlTimeoutError` per wedged connection, and `rpc_error` records the new rejection `relay_timeout`. The desktop still sees the same `Native connected-machine control timed out` error. See `docs/diagnostics-guide-runtime-events.md`.
+
+## 2.3.8 — 2026-11-30
+
 - Chats load in seconds again when ChatGPT reconnects. The app asks about every chat in its sidebar at once, and each
   unloaded gateway chat needed a host lookup. Past 64 waiting lookups the shared execution host closed the adapter's
   whole control connection, so its generation leases went too and every waiting lookup failed with "Codex app-server
@@ -21,9 +24,6 @@
 
 ## 2.3.7 — 2026-11-30
 
-## Unreleased
-- The macOS app release no longer fails with "ditto failed" when zipping the app takes longer than 30 seconds on a loaded Mac. App ZIPs are now written at the fast deflate level, archive creation and extraction get their own 15 minute limit, whole-bundle `codesign` passes get 5 minutes while short checks keep 30 seconds, and the release script's build and signing steps get 45 and 90 minutes, so operators no longer need a `ditto` shim on `PATH`. See `docs/RELEASING.md`.
-- A shared engine dropping its socket no longer sends one GlitchTip exception for every request that was in flight (HARNESS-GATEWAY-V, -17, -14, -9 and -10). Those requests now fail with the same text as before and are recorded once as engine exit telemetry, as they already were for a child-process engine, and a genuine socket fault such as an invalid frame or an overflowing send queue is reported once per connection as `engine_socket`. Request timeouts are still reported.
 - A desktop status poll while the registered relay has no listener stays visible in local diagnostics without sending a GlitchTip exception. Thanks to Edi for reporting the repeated alerts.
 
 ## 2.3.6 — 2026-11-29
