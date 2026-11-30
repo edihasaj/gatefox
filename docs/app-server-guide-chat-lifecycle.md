@@ -40,6 +40,22 @@ them. Each request reads the current settings first, so one with different setti
 for its own generation. A failed acquire fails the requests waiting on it and is not
 remembered; the next request tries again.
 
+Every unloaded chat in that burst also needs an `execution/find`, to learn whether a
+generation already has it loaded. The host answers control requests one at a time and holds
+at most 64 waiting, across every adapter connected to it. Before this release a burst past that
+limit made the host close the adapter's whole control connection: the connection's generation
+leases went with it, every lookup still waiting failed with "Codex app-server socket closed"
+(`rpc_error` with `rejection: engine_closed`), and a sidebar of about 80 chats took two to five
+minutes to settle. Now:
+
+| Where | Behaviour |
+| --- | --- |
+| Adapter | Keeps at most four acquire, find and native-acquire requests at the host per control connection and queues the rest itself, so eight adapters together stay below the host's limit. `execution/status` is not counted, because the host answers it at once. |
+| Adapter | One find per chat at a time: the app's `thread/read` and `thread/attachment/list` for the same chat share one lookup. |
+| Host | A request past the limit gets the error "Execution control busy; ask again shortly" and the connection stays open with its leases. Only a peer that also stops reading its replies is closed. |
+| Adapter | Asks a busy request again every 50 ms, within the same 5-second budget as a host that is quiescing for a restart check. |
+| Adapter | A chat read (`thread/read`, `thread/attachment/list`, `thread/queue/list` or `thread/turns/list`) cut by a closed engine or host connection is asked once more. The second attempt re-attaches the chat, or looks it up again on a fresh host connection. Each retry is logged as `engine_read_retried` with its `method`. Requests that can change a chat are never asked again. |
+
 The adapter also keeps its answer to "which gateway SDK" while the SDK's files are unchanged
 (device, inode, size, times, owner and mode), instead of hashing the file on every request.
 That answer only names the SDK. Whatever spawns one still hashes the bytes first and refuses
