@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.3.6 — 2026-11-29
+
+- GateFox's native relay answers the desktop app's device list and revoke requests.
+- ChatGPT login recovery recognizes an app-server launched through an Electron
+  utility process, including when the engine starts just after the login preset.
+
 ## 2.3.5 — 2026-11-29
 
 - Gemini through Antigravity no longer shows macOS's "A keychain cannot be found to store 'antigravity'" dialog. `agy`
