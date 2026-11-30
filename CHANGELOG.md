@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.4.1 — 2026-12-01
+
+- Host-side fixes now reach a Mac without reopening ChatGPT. The service held the execution host on its old code for as long as any app or SSH listener stayed connected, a rule from before 1.6.2, when a host restart still ended the app's session; on Studio and the Work MacBook the host ran six-day-old code. Every app of 1.6.2 or later rejoins a restarted host as the same session, so the quiet host move now waits only for an attached app older than that, or one whose release cannot be read from the release marker it holds open. The rule is part of the service controller, which updates in place, so it takes effect at the next install without a restart. Each live controller update now also removes stale `<file>.<hex>.tmp` leftovers, which until now only a service start did. See `docs/services-releases.md`.
+
 ## 2.4.0 — 2026-11-30
 
 - A Mac whose shared host came back after an outage no longer keeps every chat on private native engines for days. While any private engine held the native home, each new app or SSH session joined it, so the host refused native ownership indefinitely (`native_acquire` with `refused_owner`, seen on one Mac since 24 November). Now, once every private engine has been idle for a minute, they stop together and each session moves to the host's engine in place, with its chats resumed and no session ended or restarted. A busy session vetoes the move, a move that does not finish starts a private engine again, and new sessions wait briefly for the host meanwhile. Recorded as `native_handback`. See `docs/native-handback.md`.
