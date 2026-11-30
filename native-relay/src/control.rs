@@ -1,31 +1,28 @@
 use codex_app_server_transport::RemoteControlHandle;
 use serde_json::{Value, json};
 
-/// The relay owns the SDK's remote-control methods. Chat and model requests reach the gateway
-/// app-server router in the session's child. Keep the relay's previous client method spellings
-/// working alongside the singular names in the app-server protocol.
-fn canonical_method(method: &str) -> Option<&str> {
-    Some(match method {
-        "remoteControl/clients/list" => "remoteControl/client/list",
-        "remoteControl/clients/revoke" => "remoteControl/client/revoke",
-        "remoteControl/status/read"
-        | "remoteControl/enable"
-        | "remoteControl/disable"
-        | "remoteControl/pairing/start"
-        | "remoteControl/pairing/status"
-        | "remoteControl/client/list"
-        | "remoteControl/client/revoke" => method,
-        _ => return None,
-    })
-}
+/// The only methods the relay answers itself, from the SDK's remote-control handle. Every other client
+/// request, `thread/list` and `model/list` included, goes to the gateway's app-server router in the
+/// session's child, so the phone sees the router's chat list and its routing.
+pub const RELAY_METHODS: [&str; 7] = [
+    "remoteControl/status/read",
+    "remoteControl/enable",
+    "remoteControl/disable",
+    "remoteControl/pairing/start",
+    "remoteControl/pairing/status",
+    "remoteControl/clients/list",
+    "remoteControl/clients/revoke",
+];
 
-#[cfg(test)]
 pub fn answers(method: &str) -> bool {
-    canonical_method(method).is_some()
+    RELAY_METHODS.contains(&method)
 }
 
 pub async fn response(handle: &RemoteControlHandle, request: &Value) -> Option<Value> {
-    let method = canonical_method(request.get("method")?.as_str()?)?;
+    let method = request.get("method")?.as_str()?;
+    if !answers(method) {
+        return None;
+    }
     let id = request.get("id")?;
     let params = request.get("params").cloned().unwrap_or(json!({}));
     let result: Result<Value, String> = match method {
@@ -79,7 +76,7 @@ pub async fn response(handle: &RemoteControlHandle, request: &Value) -> Option<V
                 .map_err(|_| "Pairing status unavailable".into()),
             Err(_) => Err("Invalid pairing status parameters".into()),
         },
-        "remoteControl/client/list" => match serde_json::from_value(params) {
+        "remoteControl/clients/list" => match serde_json::from_value(params) {
             Ok(params) => handle
                 .list_clients(params)
                 .await
@@ -87,7 +84,7 @@ pub async fn response(handle: &RemoteControlHandle, request: &Value) -> Option<V
                 .map_err(|_| "Client list unavailable".into()),
             Err(_) => Err("Invalid client list parameters".into()),
         },
-        "remoteControl/client/revoke" => match serde_json::from_value(params) {
+        "remoteControl/clients/revoke" => match serde_json::from_value(params) {
             Ok(params) => handle
                 .revoke_client(params)
                 .await

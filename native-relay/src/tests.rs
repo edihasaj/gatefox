@@ -98,8 +98,6 @@ fn chat_requests_reach_the_gateway_router_not_the_relay() {
         "remoteControl/disable",
         "remoteControl/pairing/start",
         "remoteControl/pairing/status",
-        "remoteControl/client/list",
-        "remoteControl/client/revoke",
         "remoteControl/clients/list",
         "remoteControl/clients/revoke",
     ] {
