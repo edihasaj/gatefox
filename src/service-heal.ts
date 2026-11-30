@@ -67,7 +67,10 @@ export interface SupervisorHealing {
    * quiet time it needs, and the least time between two quiet attempts. Defaults: `upgradeGraceMs`, `upgradeQuietMs`, 60 s.
    */
   hostQuietGraceMs?: number; hostQuietMs?: number; hostQuietRetryMs?: number;
-  /** Whether an app is attached to this Mac's gateway; tests replace the process scan. */
+  /**
+   * Whether an app is attached to this Mac's gateway that a host restart may cut (older than 1.6.2, or of a release that
+   * cannot be told), which holds the host's quiet move; tests replace the process scan (see AttachedApps).
+   */
   appsAttached?: () => Promise<boolean>;
 }
 export const defaultHealing: SupervisorHealing = { probeHost: probeExecutionHost, hostProbeMs: 60_000, watchKick: (home, onKick) => watchHostKick(home, onKick), kickGapMs: 5000, healthSchedule: scheduleServiceHealth,

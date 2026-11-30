@@ -9,7 +9,8 @@ import { serviceStatusPath, readServicePlan, type ServiceComponent, type Service
 import { startExecutionHost, type QuietWait } from "./execution-host.js";
 import { serviceTunnelArguments, staleForwardCleanup } from "./service-tunnel.js";
 import { telemetry } from "./telemetry.js";
-import { appsAttached } from "./service-host-hold.js";
+import { AttachedApps } from "./service-host-hold.js";
+import { sweepStaleStateTemps } from "./state-temp-sweep.js";
 import { reportException } from "./error-report.js";
 import { watchForUpgrade, releaseState, type PendingRelease, type UpgradeOutcome } from "./self-update.js";
 import { componentStopMs, inferenceStopGraceMs } from "./runtime-activity.js";
@@ -129,6 +130,9 @@ export class ServiceSupervisor {
   private hostHeld = true;
   private hostHoldWatch?: NodeJS.Timeout;
   private hostHoldLogged = new Set<string>();
+  /** The attached apps and their releases, looked up once per process (see AttachedApps). */
+  private readonly attachedApps = new AttachedApps();
+  private hostHoldChecking = false;
   private stoppedResolve: () => void = () => {};
   stopped = new Promise<void>(resolve => { this.stoppedResolve = resolve; });
   constructor(private plan: ServicePlan, private state: string, private retryBaseMs = 1000, startHost: typeof startExecutionHost = startExecutionHost,
@@ -198,6 +202,8 @@ export class ServiceSupervisor {
       { state: this.heal.releaseState, urgent: to => this.skewWaiting(to), bind: nudge => { this.nudgeUpgrade = nudge; } });
     // While an app is attached, the host does not move quietly under it; a refused newer adapter (release skew) still moves it.
     void this.holdHostMove(); this.hostHoldWatch = setInterval(() => { void this.holdHostMove(); }, hostHoldCheckMs()); this.hostHoldWatch.unref();
+    // Also after a live controller swap, so the cleanup reaches a service that has not restarted since it shipped.
+    void sweepStaleStateTemps(this.state).catch(() => {});
     // The watchdog heartbeat; it stands down while this Mac has no monitor URL.
     this.stopHealth = this.heal.healthSchedule(this.state, this.plan.config);
     // Updates share this existing service lifecycle; they never add another
@@ -210,20 +216,27 @@ export class ServiceSupervisor {
     await this.publish();
   }
   /**
-   * The quiet host move restarts the execution host and closes every attached app's control connection, which ChatGPT does not
-   * survive. So it waits while an app is attached: the host moves when the apps disconnect (the strict idle move), at the next
+   * The quiet host move restarts the execution host and closes every attached app's control connection. An app of release
+   * 1.6.2 or later survives that: with no native turn running, which the quiet move already requires, it rejoins the restarted
+   * host as the same session. So the move waits only while an app is attached that may not survive it: an older one, or one
+   * whose release cannot be told. Otherwise the host moves when the apps disconnect (the strict idle move), at the next
    * natural start, or at once when this host refuses a newer adapter (the urgent release skew move is not held).
    */
   private async holdHostMove(): Promise<void> {
-    if (this.inactive || this.retired) return;
-    const installed = this.heal.releaseState()?.installed;
-    const host = await this.host.executionStarting?.catch(() => undefined);
-    const skew = !!installed && host?.skewRefused?.(installed) === true;
-    const held = !skew && await (this.heal.appsAttached ?? appsAttached)();
-    if (held && installed && !this.hostHoldLogged.has(installed)) {
-      this.hostHoldLogged.add(installed); telemetry("execution_host_upgrade_waiting", { reason: "app_attached" });
-    }
-    if (held !== this.hostHeld) { this.hostHeld = held; void this.publish(); }
+    // A lookup of a new app's release can take seconds on a loaded Mac; a check still running skips the next tick.
+    if (this.inactive || this.retired || this.hostHoldChecking) return;
+    this.hostHoldChecking = true;
+    try {
+      const installed = this.heal.releaseState()?.installed;
+      const host = await this.host.executionStarting?.catch(() => undefined);
+      const skew = !!installed && host?.skewRefused?.(installed) === true;
+      const held = !skew && await (this.heal.appsAttached ?? (() => this.attachedApps.atRisk()))();
+      if (this.inactive || this.retired) return;
+      if (held && installed && !this.hostHoldLogged.has(installed)) {
+        this.hostHoldLogged.add(installed); telemetry("execution_host_upgrade_waiting", { reason: "app_attached" });
+      }
+      if (held !== this.hostHeld) { this.hostHeld = held; void this.publish(); }
+    } finally { this.hostHoldChecking = false; }
   }
   /** Probes the running host now; the service's own probe tick does the same (see ServiceHostKeeper.checkHost). */
   checkHost(): Promise<void> { return this.host.checkHost(); }
