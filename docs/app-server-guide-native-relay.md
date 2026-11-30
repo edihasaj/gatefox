@@ -387,6 +387,16 @@ run such a fallback engine on one native home, by the sharing rule above, and th
 remote-control rules for a private engine apply to each. The lease rules are in
 [architecture](architecture.md#desktop-connections).
 
+Because every new adapter joins the private engines while any is live, the fallback
+could last for days on a Mac whose app and SSH sessions kept reconnecting. A fallback
+adapter on a plan that shares native chats therefore watches for the moment every
+private engine on the home has been idle for a minute. Then they all stop their engines
+together, the host takes the home, and each session moves to the host's engine in
+place, replaying its `initialize` and its loaded chats, without ending any session. A
+busy holder vetoes the attempt, and a move that does not finish starts a private
+engine again. A new adapter waits up to 25 seconds for the host during the attempt
+instead of joining. The design is in [native handback](native-handback.md).
+
 ## Launch setting admission
 
 Natively, the desktop is the only launcher of its app-server. With shared native

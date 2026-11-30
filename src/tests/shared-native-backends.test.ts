@@ -385,7 +385,7 @@ test("a gateway-only host makes the adapter fall back to a private native engine
       assert.deepEqual(Object.keys(events[0]).sort(), ["at", "component", "event", "holders", "host", "pid", "reason"]);
       // Like a host that is down, a host without native sharing leaves the native home to this adapter's lease alone.
       const lease = JSON.parse(await readFile(receipt, "utf8"));
-      assert.equal(lease.hostPid, process.pid); assert.equal(lease.pid, (adapter.native as unknown as { pid?: number }).pid); assert.equal(typeof lease.privateOwner?.instanceId, "string");
+      assert.equal(lease.hostPid, process.pid); assert.equal(lease.pid, adapter.enginePid(adapter.native)); assert.equal(typeof lease.privateOwner?.instanceId, "string");
     } finally { await adapter.stop(); }
     assert.equal(existsSync(receipt), false);
   } finally { await f.clean(); }

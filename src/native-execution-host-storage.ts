@@ -8,6 +8,7 @@ import { withPrivateFileLock } from "./private-file-lock.js";
 import { archiveStaleReceipt, executionHostRoot, lenientRecord, linkAnswers, privateDirectory, readLenientJson, receiptPidAlive, removeOwnedSocket, sdkIdentity, type EngineOwner, type HostIdentity, type OwnerReclaim, type ReceiptOwner, type SocketIdentity } from "./execution-host-storage.js";
 import { testSafeRoot } from "./test-root-guard.js";
 import { fromPreviousBoot, ownerStamp, spawnStamp } from "./boot-identity.js";
+import { handbackOpen, readHandbackFile } from "./native-handback-file.js";
 
 const marker = "subscription-gateway-native-execution-owner";
 export interface NativeHomeOwner {
@@ -21,6 +22,8 @@ export interface NativeHomeOwner {
    * private owner and no `shared` is the private engine of release 0.4.5 or earlier, which holds the home alone.
    */
   privateOwner?: { instanceId: string; shared?: true; previous?: NativeHomeOwner; previousMtimeMs?: number };
+  /** On a private engine's own receipt only: since when its adapter has been idle enough to hand the home back (docs/native-handback.md). */
+  handback?: { idleSinceMs: number };
 }
 let nativeOwnerRootOverride: string | undefined;
 /** Tests keep native-home receipts in a folder of their own; production never calls it. Undefined restores the real root. */
@@ -81,6 +84,7 @@ function validateOwner(owner: NativeHomeOwner, path: string): void {
     ![owner.configPath, owner.codex, owner.socketPath].every(value => typeof value === "string" && value.startsWith("/") && !value.includes("\0")) ||
     typeof owner.sdkSha256 !== "string" || !/^[a-f0-9]{64}$/.test(owner.sdkSha256) || owner.revision !== undefined && !/^[a-f0-9]{64}$/.test(owner.revision)) throw new Error("Native execution ownership receipt is invalid");
   if (!["idle", "starting", "running", "exited", "stopped"].includes(owner.sdkState)) throw new Error("Native execution ownership receipt is invalid");
+  if (owner.handback !== undefined && (!owner.handback || typeof owner.handback !== "object" || !Number.isSafeInteger(owner.handback.idleSinceMs) || owner.handback.idleSinceMs < 0)) throw new Error("Native execution ownership receipt is invalid");
   if (owner.bootId !== undefined && typeof owner.bootId !== "string" || owner.sdkBootId !== undefined && typeof owner.sdkBootId !== "string"
     || [owner.startedAtMs, owner.sdkStartedAtMs].some(value => value !== undefined && (!Number.isSafeInteger(value) || value! < 0))) throw new Error("Native execution ownership receipt is invalid");
   if ((owner.nativeSdkExecutable === undefined) !== (owner.nativeSdkSha256 === undefined) || owner.nativeSdkExecutable !== undefined &&
@@ -205,6 +209,12 @@ async function archiveHolder(holder: Holder): Promise<void> {
   try { await rename(holder.path, pending); } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return; throw error; }
   await archive();
 }
+/** The receipts of the private engines that hold the native home now; the caller holds `owner.json`'s lock (see `withNativeHomeLock`). */
+export async function livePrivateHolders(nativeHome: string, hostHome?: string): Promise<NativeHomeOwner[]> {
+  return (await privateHolders(nativeHomeOwnerPath(nativeHome), hostHome)).flatMap(holder => holds(holder.verdict) && holder.owner ? [holder.owner] : []);
+}
+/** Runs `operation` under the lock every claim and release of the native home takes. */
+export function withNativeHomeLock<T>(nativeHome: string, operation: () => Promise<T>): Promise<T> { return withPrivateFileLock(nativeHomeOwnerPath(nativeHome), operation); }
 /** How many private engines hold the native home right now: live, or a launch still inside its startup grace. */
 export async function privateNativeHolders(nativeHome: string, hostHome?: string): Promise<number> {
   return (await privateHolders(nativeHomeOwnerPath(nativeHome), hostHome)).filter(holder => holds(holder.verdict)).length;
@@ -355,6 +365,9 @@ export class NativeHomeLease {
  */
 /** The refusal of a lease that may only join private engines when none holds the home any more: the host can take it now. */
 const nothingToJoinMessage = "No private native engine holds this native home any more, so the gateway host can take it; reconnect to share it. Its chats were preserved.";
+const handbackPendingMessage = "The private native engines on this native home are handing it back to the gateway host; reconnect to share the host's engine. Its chats were preserved.";
+/** The joining claim was refused because the holders are handing the home back to the host. */
+export function handbackPending(error: unknown): boolean { return (error as { handbackPending?: unknown } | undefined)?.handbackPending === true; }
 export function nothingToJoin(error: unknown): boolean { return (error as { nothingToJoin?: unknown } | undefined)?.nothingToJoin === true; }
 /** How a lease writes the marker; tests make it fail, to prove a lease that cannot write it leaves nothing behind. */
 const writeMarkerFile = (path: string, marker: NativeHomeOwner): Promise<void> => writePrivateJson(path, marker);
@@ -407,6 +420,8 @@ export async function claimPrivateNativeHome(identity: { configPath: string; nat
     if (live.some(holder => !holder.owner || differs(holder.owner, ["configPath", "nativeHome", "socketPath"]))) throw new Error("A native execution owner already owns this native home; its chats were preserved");
     // Nothing to join: whatever answers at the host's native socket, the host is the one to ask again.
     if (options.joinOnly && !live.length) throw Object.assign(new Error(nothingToJoinMessage), { nothingToJoin: true });
+    // The holders are handing the home back to the host (docs/native-handback.md): a new adapter waits for the host instead.
+    if (options.joinOnly && handbackOpen(await readHandbackFile(dirname(path)), Date.now())) throw Object.assign(new Error(handbackPendingMessage), { handbackPending: true });
     // Nothing answers at the host's native socket either: an engine that lost its receipt still keeps the home.
     if (await linkAnswers(socketPath)) throw new Error("A native execution owner already owns this native home; its chats were preserved");
     if (archiveOwner) await archiveStaleReceipt(path, "native_home", archiveOwner);
@@ -454,6 +469,20 @@ export class PrivateNativeLease {
     const current = await readReceipt(this.file, this.path).catch(() => undefined);
     return current?.privateOwner?.instanceId === this.owner.privateOwner?.instanceId && current?.hostPid === this.owner.hostPid ? current : undefined;
   }
+  /**
+   * Records whether this lease's adapter is idle enough to hand the home back, and since when (`undefined`: busy). Written
+   * only when it changes; a lease that is no longer this adapter's, or that was released, is left alone.
+   */
+  async markIdle(idleSinceMs: number | undefined): Promise<void> {
+    if (this.owner.handback?.idleSinceMs === idleSinceMs || this.released) return;
+    await withPrivateFileLock(this.path, async () => {
+      if (this.released || !await this.own()) return;
+      if (idleSinceMs === undefined) delete this.owner.handback; else this.owner.handback = { idleSinceMs };
+      await writePrivateJson(this.file, this.owner);
+    });
+  }
+  /** This lease's own receipt as last written. */
+  get receipt(): Readonly<NativeHomeOwner> { return this.owner; }
   /** Records the engine the adapter spawned, so the lease stays live for as long as that engine can still write. */
   async engineStarted(pid: number): Promise<void> {
     if (!Number.isSafeInteger(pid) || pid < 1) throw new Error("The native Codex engine did not start");
