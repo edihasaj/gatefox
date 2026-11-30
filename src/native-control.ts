@@ -9,6 +9,7 @@ import { object, isId, type Message } from "./app-server-connection.js";
 import { nativePendingRecord, nativeRegistrationRecord } from "./native-pause.js";
 import { testSafeRoot } from "./test-root-guard.js";
 import { telemetry } from "./telemetry.js";
+import { reportException } from "./error-report.js";
 
 /** The private socket a running relay listens on inside its own control home. */
 export const relaySocketPath = (home: string): string => resolve(home, "app-server-control/app-server-control.sock");
@@ -91,16 +92,36 @@ export async function nativeRegistration(config: GatewayConfig): Promise<{ home:
 /** The registered relay has no listener yet; its owner may be starting or reconnecting. */
 export class NativeRelayOfflineError extends Error {}
 
+/**
+ * The relay accepted a control request and never answered. The connection is treated as wedged and replaced, and the
+ * failure is reported once per connection by NativeControl, so callers must not report it again for every request.
+ */
+export class NativeControlTimeoutError extends Error {
+  constructor() { super("Native connected-machine control timed out"); this.name = "NativeControlTimeoutError"; }
+}
+
+/** How long a relay may take to answer one control request; the environment value exists for tests. */
+export const nativeControlRequestTimeoutMs = (): number => Number(process.env.GATEWAY_NATIVE_CONTROL_TIMEOUT_MS) || 45000;
+
+export interface NativeControlOptions {
+  /** Overrides the per-request limit. */
+  requestTimeoutMs?: number;
+  /** Receives the first timeout of each relay connection; defaults to the GlitchTip exception report. */
+  report?: (error: Error) => void;
+}
+
 /** Only the SDK's real remote-control state and methods cross this private socket. */
 export class NativeControl {
   private socket!: WebSocket;
   private ready!: Promise<void>;
   private stopped = false;
   private reconnect?: NodeJS.Timeout;
+  private timeoutReported = false;
   private sequence = 0;
   private readonly pending = new Map<number, { resolve: (value: Message) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }>();
-  constructor(private readonly home: string, private readonly emit: (message: Message) => Promise<void>) { this.connect(); }
+  constructor(private readonly home: string, private readonly emit: (message: Message) => Promise<void>, private readonly options: NativeControlOptions = {}) { this.connect(); }
   private connect(): void {
+    this.timeoutReported = false;
     const socket = new WebSocket(`ws+unix://${relaySocketPath(this.home)}:/`, { maxPayload: 16 * 1024 * 1024 }); this.socket = socket;
     this.ready = new Promise((resolve, reject) => {
       const timeout = setTimeout(() => { socket.terminate(); reject(new Error("Native connected-machine relay handshake timed out")); }, 5000).unref();
@@ -128,11 +149,23 @@ export class NativeControl {
   async request(method: string, params: Message): Promise<Message> {
     await this.ready;
     if (this.socket.readyState !== WebSocket.OPEN || this.pending.size >= 64) throw new Error("Native connected-machine relay is unavailable or busy");
+    const socket = this.socket;
     return new Promise((resolve, reject) => {
-      const id = ++this.sequence; const timer = setTimeout(() => { this.pending.delete(id); reject(new Error("Native connected-machine control timed out")); }, 45000).unref();
+      const id = ++this.sequence; const timer = setTimeout(() => { this.pending.delete(id); this.wedged(socket, reject); }, this.options.requestTimeoutMs ?? nativeControlRequestTimeoutMs()).unref();
       this.pending.set(id, { resolve, reject, timer });
-      this.socket.send(JSON.stringify({ id, method: legacyRelayMethods.get(method) ?? method, params }));
+      socket.send(JSON.stringify({ id, method: legacyRelayMethods.get(method) ?? method, params }));
     });
+  }
+  /**
+   * A relay that holds a request unanswered holds every later one too, so the connection is replaced: terminating the socket makes
+   * its close handler fail the other waiting requests and reconnect. The first timeout of a connection is reported; polls that
+   * time out on the same connection before it closes are the same incident.
+   */
+  private wedged(socket: WebSocket, reject: (error: Error) => void): void {
+    const error = new NativeControlTimeoutError(); reject(error);
+    if (socket !== this.socket) return;
+    if (!this.timeoutReported) { this.timeoutReported = true; (this.options.report ?? (failure => reportException(failure, "native_control")))(error); }
+    socket.terminate();
   }
   close(): void { this.stopped = true; clearTimeout(this.reconnect); this.socket.terminate(); }
 }

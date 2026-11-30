@@ -17,6 +17,10 @@ also accepts the singular names directly. Without either compatibility path, the
 device list loads until a 45-second timeout, even when `gateway native status` says
 connected.
 
+If the relay accepts the request and never answers, the adapter gives up after 45 seconds,
+replaces the connection, and reports the wedged connection once. See
+[the relay restart poll note](diagnostics-guide-runtime-events.md).
+
 If the desktop app reports “Couldn’t update remote control availability,” check
 `gateway desktop status` and whether the running app actually launched through
 the adapter. The status field `activeForFutureLaunches` applies to the next launch.
