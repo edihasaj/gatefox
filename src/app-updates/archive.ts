@@ -4,6 +4,7 @@ import { lstat, mkdir, open, readdir } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { createGunzip, createInflateRaw } from "node:zlib";
 import type { Command } from "./types.js";
+import { ARCHIVE_EXTRACT_TIMEOUT_MS } from "./limits.js";
 import { contained, readProtected, safeAncestors } from "./private-fs.js";
 
 const maximumBytes = 1_500 * 1024 * 1024;
@@ -275,7 +276,7 @@ export async function extractArchive(kind: "zip" | "tar", archive: string, desti
   await privateEmptyDirectory(destination);
   const result = await command(kind === "zip" ? "/usr/bin/ditto" : "/usr/bin/tar",
     kind === "zip" ? ["-x", "-k", archive, destination] : ["-xzf", archive, "-C", destination, "--no-same-owner"],
-    { timeoutMs: 180_000, stdoutLimit: 64 * 1024 });
+    { timeoutMs: ARCHIVE_EXTRACT_TIMEOUT_MS, stdoutLimit: 64 * 1024 });
   if (result.code !== 0) unsafe();
   await validateExtracted(destination, root, checked);
   return join(destination, root);
