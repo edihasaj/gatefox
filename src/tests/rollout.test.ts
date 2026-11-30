@@ -63,6 +63,27 @@ test("rollout ready requires current process, PID-frozen service, header release
   assert.equal(report.probe?.commandVerified, true);
 });
 
+test("gateway processes of another configuration neither hold a rollout pending nor count toward it", async () => {
+  // Orphaned test servers from /tmp kept a real Mac's rollout pending for days.
+  const rows = [
+    { role: "service" as const, pid: 101, release: installed, config: "/gateway.json" },
+    { role: "inference" as const, pid: 102, release: installed, config: "/link/gateway.json" },
+    { role: "inference" as const, pid: 103, release: "0.5.0", config: "/tmp/gw-fast-8dYMK5/server.json" },
+    { role: "desktop-adapter" as const, pid: 104, release: installed },
+  ];
+  const listed = (): VersionsResult => ({ installed, lagging: 1, processes: rows.map(row => ({ ...row, startedAt: new Date(now - 30_000).toISOString() })) });
+  const realpath = async (path: string) => {
+    if (path === "/link/gateway.json" || path === "/gateway.json") return "/gateway.json";
+    throw Object.assign(new Error("missing"), { code: "ENOENT" });
+  };
+  const report = await runRollout(false, undefined, base({ versions: async () => listed(), realpath }));
+  assert.equal(report.state, "ready");
+  assert.deepEqual(report.versions, { total: 3, current: 3, pending: 0, unknown: 0, foreign: 1 });
+  // A lagging process of this configuration still holds it.
+  rows[1]!.release = "0.5.0";
+  assert.equal((await runRollout(false, undefined, base({ versions: async () => listed(), realpath }))).reason, "process_version_pending");
+});
+
 test("staged native adoption cannot earn readiness before activation, including a stage created during verification", async () => {
   let hostCalls = 0;
   const staged = await runRollout(true, undefined, base({

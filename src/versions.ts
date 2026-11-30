@@ -36,8 +36,19 @@ export const RELEASE_CHECKOUT = "checkout";
 export const RELEASE_UNKNOWN = "unknown";
 
 export interface ProcessRow { pid: number; uid: number; startedAt: string; command: string }
-export interface VersionsProcess { role: VersionsRole; pid: number; startedAt: string; release: string }
+/** `config` is the `--config` file a gateway command was started with, when its command line names one. */
+export interface VersionsProcess { role: VersionsRole; pid: number; startedAt: string; release: string; config?: string }
 export interface VersionsResult { installed: string | null; processes: VersionsProcess[]; lagging: number }
+
+/**
+ * The `--config` file a gateway command names, if any. `ps` joins the arguments with spaces and a path may contain spaces
+ * ("Application Support"), so the value runs to the next flag. `--gateway-config` and other longer flags do not count.
+ */
+export function configArgument(command: string): string | undefined {
+  const match = /(?:^|\s)--config(?:=|\s+)(.+?)(?=\s+-{1,2}[A-Za-z]|\s*$)/.exec(command);
+  const value = match?.[1]?.trim();
+  return value ? value : undefined;
+}
 
 /**
  * Which install a report compares against. `roots` are the folders whose `current` and
@@ -366,9 +377,11 @@ export async function runVersions(deps: VersionsExecutors = {}): Promise<Version
   for (const row of rows) {
     const named = classifyCommand(row.command, scope);
     if (!named) continue;
+    const config = isCliRole(named.role) || named.role === "inference" ? configArgument(row.command) : undefined;
+    const configField = config ? { config } : {};
     // An inference process that upgraded in place keeps its old runtime mapped, so its health answer wins.
     const served = named.role === "inference" ? await servedRelease(row.pid, deps) : undefined;
-    if (served) { processes.push({ role: named.role, pid: row.pid, startedAt: row.startedAt, release: served }); continue; }
+    if (served) { processes.push({ role: named.role, pid: row.pid, startedAt: row.startedAt, release: served, ...configField }); continue; }
     if (isCliRole(named.role)) {
       const immutable = await lsofFiles(row.pid).then(out => parseImmutableCliFds(out, row.pid, scope), () => [] as string[]);
       // Bind descriptor evidence to the process snapshot that supplied this
@@ -376,7 +389,7 @@ export async function runVersions(deps: VersionsExecutors = {}): Promise<Version
       // for this scan: silently dropping it could turn an incomplete rollout
       // into a false "all on current" verdict.
       if (!(await isSameProcess(row, ps))) {
-        processes.push({ role: named.role, pid: row.pid, startedAt: row.startedAt, release: RELEASE_UNKNOWN });
+        processes.push({ role: named.role, pid: row.pid, startedAt: row.startedAt, release: RELEASE_UNKNOWN, ...configField });
         continue;
       }
       // Exactly one immutable CLI entry is evidence. Two releases mean the
@@ -385,11 +398,11 @@ export async function runVersions(deps: VersionsExecutors = {}): Promise<Version
       const release = immutable.length === 1 ? immutable[0]
         : immutable.length === 0 ? immutableCliArgRelease(row.command, scope) ?? RELEASE_UNKNOWN
           : RELEASE_UNKNOWN;
-      processes.push({ role: named.role, pid: row.pid, startedAt: row.startedAt, release });
+      processes.push({ role: named.role, pid: row.pid, startedAt: row.startedAt, release, ...configField });
       continue;
     }
     const mapped = await lsof(row.pid).then(parseLsofTxt, () => RELEASE_UNKNOWN as string);
-    processes.push({ role: named.role, pid: row.pid, startedAt: row.startedAt, release: mapped === RELEASE_UNKNOWN ? named.release : mapped });
+    processes.push({ role: named.role, pid: row.pid, startedAt: row.startedAt, release: mapped === RELEASE_UNKNOWN ? named.release : mapped, ...configField });
   }
   processes.sort((left, right) => left.role.localeCompare(right.role) || left.pid - right.pid);
   return { installed: scope.installed ?? null, processes, lagging: processes.filter(row => row.release !== scope.installed).length };
