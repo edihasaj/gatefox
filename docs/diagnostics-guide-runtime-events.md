@@ -88,6 +88,8 @@ their fixed `reason`.
 
 A `remoteControl/status/read` poll during a registered relay restart can find a missing socket or a socket with no listener. The adapter returns the RPC error, records `rpc_error`, and retries the connection. GlitchTip receives exceptions for other handshake failures and for explicit control operations that fail during the outage.
 
+A request that fails because the engine connection ended or was never open is not reported to GlitchTip, whether the engine is a child process ("Codex app-server exited") or a shared engine reached over its socket ("Codex app-server socket closed", "is closed", "socket is not open"). Both adapters reject it with `AppServerExitedError`, so one engine drop no longer produces one exception per in-flight request; the engine's end is recorded once as `engine_exit` telemetry, and each client still receives the same error text and `rpc_error` with rejection `engine_closed`. A request timeout is still reported. When the socket connection itself fails abnormally (an invalid frame, invalid JSON, a failed or overflowing send, a socket error, or a connect timeout), the connection reports one exception with `where` set to `engine_socket`, however many requests were in flight. A normal close, or a stop the adapter started, reports nothing.
+
 Verified native file-read failures distinguish `file_not_found` from
 `path_permission_denied`. Native process startup distinguishes
 `spawn_path_missing` from `spawn_permission_denied`; a missing program and a
