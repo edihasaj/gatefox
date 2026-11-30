@@ -64,6 +64,19 @@ const mock = createServer(async (req, res) => {
     return json(res, 200, { server_id: body.server_id, environment_id: 'env-relay-e2e', remote_control_token: serverToken, expires_at: new Date(Date.now() + 3600e3).toISOString() });
   }
   if (path === '/backend-api/wham/remote/control/server/enroll') { evidence.enroll++; return json(res, 403, { detail: 'enrollment is not offered' }); }
+  if (req.method === 'POST' && path === '/backend-api/wham/remote/control/server/pair') {
+    assert.equal(req.headers.authorization === `Bearer ${serverToken}`, true);
+    assert.equal(JSON.parse(text).manual_code, true);
+    return json(res, 200, { pairing_code: 'fixture-pairing', manual_pairing_code: 'ABCD-EFGH',
+      server_id: 'srv-relay-e2e', environment_id: 'env-relay-e2e', expires_at: new Date(Date.now() + 300e3).toISOString() });
+  }
+  const clientsPath = '/backend-api/wham/remote/control/environments/env-relay-e2e/clients';
+  if (req.method === 'GET' && path === clientsPath) {
+    return json(res, 200, { items: [{ client_id: 'fixture-phone', display_name: 'Fixture phone' }] });
+  }
+  if (req.method === 'DELETE' && path === clientsPath + '/fixture-phone') {
+    res.writeHead(204); return res.end();
+  }
   if (req.method === 'POST' && /\/responses$/.test(path)) {
     const body = JSON.parse(text), kind = body.model === 'mock-gateway' ? 'gateway' : 'native';
     const input = JSON.stringify(body.input); evidence.inference.push({ kind, model: body.model, history: (input.match(new RegExp(markers[kind], 'g')) || []).length });
@@ -304,6 +317,15 @@ try {
   await desktop.rpc('initialize', { clientInfo: { name: 'Codex Desktop', version: 'relay-e2e' }, capabilities: { experimentalApi: true } }); desktop.notify('initialized');
   const desktopStatus = await desktop.rpc('remoteControl/status/read');
   assert.equal(desktopStatus.status, 'connected'); assert.equal(desktopStatus.environmentId, 'env-relay-e2e', 'the app adapter reads remote control from the relay');
+  const deviceParams = { environmentId: desktopStatus.environmentId };
+  const devices = await desktop.rpc('remoteControl/client/list', deviceParams);
+  assert.deepEqual(devices.data.map(device => device.clientId), ['fixture-phone']);
+  assert.deepEqual(await desktop.rpc('remoteControl/clients/list', deviceParams), devices);
+  await desktop.rpc('remoteControl/client/revoke', { ...deviceParams, clientId: 'fixture-phone' });
+  const pairing = await desktop.rpc('remoteControl/pairing/start', { manualCode: true });
+  assert.equal(pairing.environmentId, deviceParams.environmentId);
+  assert.equal(pairing.pairingCode, 'fixture-pairing');
+  check('desktop_device_management_through_relay', { devices: devices.data.length, pairingStarted: true });
   const desktopChat = (await desktop.rpc('thread/start', { model: 'native-fixture', cwd: work, approvalPolicy: 'never', sandbox: 'read-only' })).thread;
   await desktop.turn(desktopChat.id, 'native');
   const whileHeld = await b.rpc('thread/resume', { threadId: desktopChat.id, cwd: work }).then(() => undefined, error => ({ code: error.code, message: String(error.message) }));

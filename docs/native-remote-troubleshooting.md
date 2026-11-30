@@ -8,6 +8,21 @@ read_when:
 
 Return to the [native connected-machine overview](native-remote.md).
 
+## Device list or availability errors
+
+The desktop app sends `remoteControl/client/list` and `remoteControl/client/revoke`.
+The relay accepts both these names and its earlier plural spellings. A relay that
+only accepts the plural spelling leaves the device list loading until the desktop
+adapter returns a 45-second timeout, even when `gateway native status` says connected.
+
+If the desktop app reports “Couldn’t update remote control availability,” check
+`gateway desktop status` and whether the running app actually launched through
+the adapter. The status field `activeForFutureLaunches` applies to the next launch.
+An app that started with its stock engine before the login environment was ready
+can compete with the connected relay. Once active work is idle, quit and reopen
+the app normally to pick up the registered adapter. See
+[the desktop login environment](app-server-guide-login-environment.md).
+
 ## Session diagnostics
 
 The relay records timestamped, fixed lifecycle causes in its existing private
