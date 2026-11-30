@@ -220,3 +220,47 @@ test("Unix RPC stop before open rejects readiness and requests and leaves the li
     await replacement.request("initialize", {}); replacement.stop(); await replacement.exited;
   } finally { client.stop(); await client.exited; await f.close(); }
 });
+
+test("Unix RPC request timeout rejects only that request, drops its late reply and keeps the connection serving", { skip: process.platform === "win32", timeout: 30000 }, async () => {
+  const f = await fixture(({ socket, number, message }) => {
+    // The peer withholds every reply to "thread/start", as an engine that is busy or stalled does, and answers all else.
+    if (message.method === "thread/start") return;
+    if (message.id !== undefined && typeof message.method === "string") socket.send(JSON.stringify({ id: message.id, result: { client: number, method: message.method } }));
+  });
+  const messages: Message[] = []; let exited = false;
+  const client = new SocketAppServerConnection(f.path, async message => { messages.push(message); });
+  void client.exited.then(() => { exited = true; });
+  const pendingRequests = () => (client as unknown as { requests: Map<unknown, unknown> }).requests;
+  try {
+    await client.ready;
+    const started = Date.now();
+    const outcome = client.request("thread/start", { cwd: "/work" }, 200).then(value => ({ value }), error => ({ error: error as Error }));
+    await until(() => f.received.some(value => value.message.method === "thread/start"));
+    assert.equal(pendingRequests().size, 1);
+    const withheld = f.received.find(value => value.message.method === "thread/start")!;
+    const result = await outcome;
+    const elapsed = Date.now() - started;
+    // The rejection arrives after the caller's timeout and long before any production timeout; the generous upper bound only absorbs host load.
+    assert.ok("error" in result, "the withheld request must reject");
+    assert.equal(result.error.message, "Codex app-server request timed out");
+    assert.ok(elapsed >= 150 && elapsed < 10000, `timeout took ${elapsed} ms`);
+    // The timeout removes the pending id and does not close the connection or the engine's socket.
+    assert.equal(pendingRequests().size, 0);
+    assert.equal(client.closed, false); assert.equal(exited, false);
+
+    // A reply that arrives after the timeout is ignored: nothing throws, nothing is delivered, and the connection stays open.
+    withheld.socket.send(JSON.stringify({ id: withheld.message.id, result: { late: true } }));
+    withheld.socket.send(JSON.stringify({ id: withheld.message.id, error: { code: -32603, message: "late failure" } }));
+    // The same socket is FIFO: this reply proves both late frames were already received and handled.
+    const second = await client.request("model/list", {}, 5000);
+    assert.deepEqual(second, { client: 1, method: "model/list" });
+    assert.equal("late" in second, false);
+    assert.equal(pendingRequests().size, 0);
+    assert.equal(client.closed, false);
+    await delay(50); assert.equal(exited, false);
+    assert.deepEqual(messages, []);
+    // Only the timed-out request was sent once; the adapter never replays it.
+    assert.equal(f.received.filter(value => value.message.method === "thread/start").length, 1);
+    assert.equal(f.sockets.length, 1);
+  } finally { client.stop(); await client.exited; await f.close(); }
+});
