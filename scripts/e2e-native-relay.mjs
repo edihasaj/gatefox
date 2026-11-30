@@ -282,6 +282,8 @@ try {
   assert.ok(String(initialized.userAgent ?? '').includes('0.163.0-alpha.10.2') || engineVersion !== 'codex-cli 0.163.0-alpha.10.2', 'the session runs the real 0.163 engine');
   const relayStatus = await a.rpc('remoteControl/status/read');
   assert.equal(relayStatus.status, 'connected'); assert.equal(relayStatus.environmentId, 'env-relay-e2e');
+  const remoteDevices = await a.rpc('remoteControl/client/list', { environmentId: relayStatus.environmentId });
+  assert.deepEqual(remoteDevices.data.map(device => device.clientId), ['fixture-phone']);
   const models = await a.rpc('model/list', {});
   assert.ok(models.data.some(model => model.id === 'fixture/gateway' || model.model === 'fixture/gateway'), 'the router adds gateway models to the phone list');
   check('router_answers_phone', { userAgentEngine: String(initialized.userAgent ?? '').match(/\d+\.\d+\.\d+[^\s;)]*/)?.[0] ?? null, models: models.data.length });

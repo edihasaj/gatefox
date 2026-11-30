@@ -11,9 +11,11 @@ Return to the [native connected-machine overview](native-remote.md).
 ## Device list or availability errors
 
 The desktop app sends `remoteControl/client/list` and `remoteControl/client/revoke`.
-The relay accepts both these names and its earlier plural spellings. A relay that
-only accepts the plural spelling leaves the device list loading until the desktop
-adapter returns a 45-second timeout, even when `gateway native status` says connected.
+The desktop adapter uses the earlier plural spellings on the private socket so it
+can communicate with an installed relay from an older release. A newly built relay
+also accepts the singular names directly. Without either compatibility path, the
+device list loads until a 45-second timeout, even when `gateway native status` says
+connected.
 
 If the desktop app reports “Couldn’t update remote control availability,” check
 `gateway desktop status` and whether the running app actually launched through

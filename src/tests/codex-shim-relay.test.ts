@@ -146,6 +146,11 @@ test("a reachable registered relay owns control even when its cloud status is er
         const answered = await adapter_.rpc(method);
         assert.equal(answered.transport, "relay"); assert.equal(answered.method, method);
       }
+      for (const action of ["list", "revoke"]) {
+        const answered = await adapter_.rpc(`remoteControl/client/${action}`, { environmentId: "fixture" });
+        assert.equal(answered.transport, "relay");
+        assert.equal(answered.method, `remoteControl/clients/${action}`);
+      }
     } finally { await adapter_.close(); }
   } finally { await stop(); files.close(); await rm(files.directory, { recursive: true, force: true }); await own.remove(); }
 });
