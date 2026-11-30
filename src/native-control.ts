@@ -13,6 +13,12 @@ import { telemetry } from "./telemetry.js";
 /** The private socket a running relay listens on inside its own control home. */
 export const relaySocketPath = (home: string): string => resolve(home, "app-server-control/app-server-control.sock");
 
+// Installed relays can outlive a desktop adapter update. Both relay versions accept these private spellings.
+const legacyRelayMethods: ReadonlyMap<string, string> = new Map([
+  ["remoteControl/client/list", "remoteControl/clients/list"],
+  ["remoteControl/client/revoke", "remoteControl/clients/revoke"],
+]);
+
 /** Whether a process can reach the relay's socket at all; it never speaks the protocol here. */
 async function relayReachable(home: string): Promise<boolean> {
   return new Promise<boolean>(done => {
@@ -117,7 +123,8 @@ export class NativeControl {
     if (this.socket.readyState !== WebSocket.OPEN || this.pending.size >= 64) throw new Error("Native connected-machine relay is unavailable or busy");
     return new Promise((resolve, reject) => {
       const id = ++this.sequence; const timer = setTimeout(() => { this.pending.delete(id); reject(new Error("Native connected-machine control timed out")); }, 45000).unref();
-      this.pending.set(id, { resolve, reject, timer }); this.socket.send(JSON.stringify({ id, method, params }));
+      this.pending.set(id, { resolve, reject, timer });
+      this.socket.send(JSON.stringify({ id, method: legacyRelayMethods.get(method) ?? method, params }));
     });
   }
   close(): void { this.stopped = true; clearTimeout(this.reconnect); this.socket.terminate(); }
