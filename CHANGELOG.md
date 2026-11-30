@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.3.7 — 2026-11-30
 
 - A desktop status poll while the registered relay has no listener stays visible in local diagnostics without sending a GlitchTip exception. Thanks to Edi for reporting the repeated alerts.
 
