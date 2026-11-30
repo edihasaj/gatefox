@@ -11,6 +11,7 @@ import { inflateRawSync } from 'node:zlib';
 import { extractProductionBackend } from './macos-app-production.mjs';
 import { rejectSymlinkedPath, rejectSymlinks } from './sign-macos-app.mjs';
 import { assertFreeSpace, releaseDiskSpaceRequirements } from './disk-space.mjs';
+import { ARCHIVE_TIMEOUT_MS, BUILD_STEP_TIMEOUT_MS, DEFAULT_STEP_TIMEOUT_MS, SIGN_STEP_TIMEOUT_MS } from './macos-zip.mjs';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const sha256Pattern = /^[a-f0-9]{64}$/;
@@ -68,8 +69,8 @@ export function parseArgs(argv) {
   return values;
 }
 
-export function defaultRun(command, args, { cwd = root, allowFailure = false, spawn = spawnSync } = {}) {
-  const result = spawn(command, args, { cwd, encoding: 'utf8', timeout: 20 * 60_000 });
+export function defaultRun(command, args, { cwd = root, allowFailure = false, spawn = spawnSync, timeout = DEFAULT_STEP_TIMEOUT_MS } = {}) {
+  const result = spawn(command, args, { cwd, encoding: 'utf8', timeout });
   if (result.error || (!allowFailure && result.status !== 0)) {
     const name = basename(command);
     const script = /^node(?:\.exe)?$/i.test(name) && args[0] ? ` ${args[0]}` : '';
@@ -283,7 +284,7 @@ export function validateFinalZip({ archive, directory, run = defaultRun }) {
   inspectFinalZip(archive);
   const extraction = mkdtempSync(join(directory, '.signed-app-'));
   try {
-    run('ditto', ['-x', '-k', archive, extraction]);
+    run('ditto', ['-x', '-k', archive, extraction], { timeout: ARCHIVE_TIMEOUT_MS });
     const app = join(extraction, appBundle);
     if (!existsSync(app)) throw new Error('Signed ZIP did not contain the app');
     rejectSymlinks(app);
@@ -442,14 +443,14 @@ export function releaseMacosApp(options, { cwd = root, run = defaultRun, e2e = r
   rejectSymlinkedPath(stageDirectory);
 
   const build = finalJson(output(run, process.execPath, ['scripts/build-macos-app.mjs', '--production',
-    '--backend-archive', options.backendArchive, '--backend-sha256', options.backendSha256], { cwd }), 'App builder');
+    '--backend-archive', options.backendArchive, '--backend-sha256', options.backendSha256], { cwd, timeout: BUILD_STEP_TIMEOUT_MS }), 'App builder');
   if (build.backendVersion !== version || build.signedForDistribution !== false) throw new Error('App builder returned an invalid production build');
   validateSignedApp({ app: build.app, version, source: head, backendSha256: options.backendSha256, signed: false });
 
   const archive = join(stageDirectory, appAsset(version));
   const signArgs = ['scripts/sign-macos-app.mjs', '--app', build.app, '--identity', options.identity,
     ...(options.keychain ? ['--keychain', options.keychain] : []), '--profile', options.profile, '--notarize', '--archive', archive];
-  const signed = finalJson(output(run, process.execPath, signArgs, { cwd }), 'App signer');
+  const signed = finalJson(output(run, process.execPath, signArgs, { cwd, timeout: SIGN_STEP_TIMEOUT_MS }), 'App signer');
   if (signed.archive !== archive || signed.signedForDistribution !== true) throw new Error('App signer did not produce the requested final ZIP');
   validateSignedApp({ app: build.app, version, source: head, backendSha256: options.backendSha256 });
   verifySignedApp(run, build.app);

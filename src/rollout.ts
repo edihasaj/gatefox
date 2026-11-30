@@ -58,7 +58,7 @@ export interface RolloutReport {
   checkedAt: string;
   installed: string | null;
   /** `retained`: processes that keep an older release label by design after a live move (see `retainedProcesses`). */
-  versions: { total: number; current: number; pending: number; unknown: number; retained?: number };
+  versions: { total: number; current: number; pending: number; unknown: number; retained?: number; foreign?: number };
   service?: { pid: number; runningRelease: string };
   inference?: { status: number; release: string };
   host?: { pid: number; startedAtMs: number; runningRelease: string; capabilities: string[] };
@@ -70,6 +70,8 @@ export interface RolloutDeps {
   configPath?: (explicit?: string) => Promise<string>;
   config?: (path: string) => Promise<GatewayConfig>;
   versions?: () => Promise<VersionsResult>;
+  /** Resolves a configuration path to compare processes' `--config` with this rollout's; tests hand in their own. */
+  realpath?: (path: string) => Promise<string>;
   plan?: (state: string) => Promise<ServicePlan | undefined>;
   status?: (state: string) => Promise<unknown>;
   inference?: (port: number) => Promise<{ status: number; release?: string }>;
@@ -305,18 +307,42 @@ async function retainedProcesses(versions: VersionsResult, status: { pid?: numbe
   return retained;
 }
 
+/**
+ * The processes that name another configuration than this rollout's. A process whose command line names none is kept: it is
+ * either this service's or cannot be told apart. Two spellings of one file (a link, a relative path) count as the same; a
+ * configuration that no longer exists cannot be this one.
+ */
+async function foreignProcesses(processes: VersionsResult["processes"], configFile: string, real: (path: string) => Promise<string>): Promise<Set<number>> {
+  const foreign = new Set<number>();
+  if (!processes.some(row => row.config !== undefined)) return foreign;
+  const own = resolve(configFile); const ownReal = await real(own).catch(() => own);
+  for (const row of processes) {
+    if (row.config === undefined) continue;
+    const named = resolve(row.config);
+    if (named === own || named === ownReal) continue;
+    const namedReal = await real(named).catch(() => undefined);
+    if (namedReal !== ownReal) foreign.add(row.pid);
+  }
+  return foreign;
+}
+
 export async function runRollout(verify: boolean, explicitConfig?: string, deps: RolloutDeps = {}): Promise<RolloutReport> {
   const now = deps.now?.() ?? Date.now();
   const checkedAt = new Date(now).toISOString();
   const configFile = await (deps.configPath ?? configPath)(explicitConfig);
   const config = await (deps.config ?? loadConfig)(configFile);
-  const versions = await (deps.versions ?? (() => runVersions()))();
+  // Gateway processes started with another configuration (a test server under /tmp, a second install) are not part of this
+  // rollout: they never move with it, so counting them kept it pending for as long as they lived. They are reported apart.
+  const all = await (deps.versions ?? (() => runVersions()))();
+  const foreign = await foreignProcesses(all.processes, configFile, deps.realpath ?? realpath);
+  const versions = foreign.size ? { ...all, processes: all.processes.filter(row => !foreign.has(row.pid)) } : all;
   // The live controller's release is read before the counts: it decides which older labels are retained by design.
   const early = await (deps.status ?? readStatus)(config.stateDirectory).then(value => statusFields(value), () => undefined);
   const retained = await retainedProcesses(versions, early, deps.sameRelay ?? sameRelayBinary, deps.sameSdk ?? ((running, installed) => sameGatewaySdk(running, installed)));
   const counts = { total: versions.processes.length, current: versions.processes.filter(row => row.release === versions.installed).length,
     pending: versions.processes.filter(row => row.release !== versions.installed && row.release !== "unknown" && !retained.has(row.pid)).length,
-    unknown: versions.processes.filter(row => row.release === "unknown").length, ...(retained.size ? { retained: retained.size } : {}) };
+    unknown: versions.processes.filter(row => row.release === "unknown").length, ...(retained.size ? { retained: retained.size } : {}),
+    ...(foreign.size ? { foreign: foreign.size } : {}) };
   const base = { checkedAt, installed: versions.installed, versions: counts };
   if (!versions.installed || !release.test(versions.installed)) return result("pending", "installed_unknown", base);
   if (counts.pending || counts.unknown) {

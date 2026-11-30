@@ -23,6 +23,19 @@ export function setHostWaitForTests(ms?: number): void { hostWaitMs = ms ?? defa
  */
 const quiescingWaitMs = 5_000; const quiescingPollMs = 100;
 const quiescing = (error: unknown): boolean => error instanceof Error && /^Execution host is quiescing/.test(error.message);
+/**
+ * The host answers its control requests one at a time, and holds at most 64 waiting across every connected adapter. A
+ * reconnecting app asks about each chat in its sidebar at once, so an adapter keeps at most this many of its queued control
+ * requests (acquire, find and native acquire) at the host and lines up the rest itself: eight adapters together stay below
+ * the host's limit. Status reads are answered at once by the host and are not counted.
+ */
+const controlConcurrency = 4;
+/**
+ * A host that is over its limit anyway (an older adapter, or many at once) answers "Execution control busy" for that one
+ * request; the request is asked again after a short wait, within the same budget as a quiescing host.
+ */
+const busy = (error: unknown): boolean => error instanceof Error && /^Execution control busy/.test(error.message);
+const busyPollMs = 50;
 /** One look at the host: a client, or the error today's single look would throw and whether waiting could change it. */
 type HostLook = { client?: ExecutionHostClient; failure?: Error; retry?: boolean };
 /**
@@ -84,6 +97,11 @@ async function receiptAlive(record: { pid: number; bootId?: string; startedAtMs?
 export class ExecutionHostClient {
   private readonly connection: SocketAppServerConnection;
   private closedByUs = false;
+  /** Queued control requests at the host now, and the callers waiting for a turn (see `controlConcurrency`). */
+  private active = 0;
+  private readonly waiting: Array<() => void> = [];
+  /** One find per chat at a time: the app's thread/read and thread/attachment/list for one chat share the lookup. */
+  private readonly finds = new Map<string, Promise<ExecutionRecord | undefined>>();
   private constructor(private readonly home: string, socketPath: string, readonly capabilities: readonly ExecutionCapability[]) { this.connection = new SocketAppServerConnection(socketPath, async () => {}); }
   get closed(): boolean { return this.connection.closed; }
   /** Resolves when the one control connection closes, whether this adapter asked for it or the host dropped it. */
@@ -156,14 +174,27 @@ export class ExecutionHostClient {
     try { await client.connection.ready; return { client }; }
     catch (error) { client.close(); return fail(error as Error, true); }
   }
-  /** One control request, asked again while the host's gate is closed for a restart check that may still be refused. */
+  /**
+   * One control request, asked again while the host's gate is closed for a restart check that may still be refused, or while
+   * the host is too busy to queue it. At most `controlConcurrency` of them wait at the host at once.
+   */
   private async request(method: string, params: Message): Promise<Message> {
+    if (this.active >= controlConcurrency) await new Promise<void>(resolve => this.waiting.push(resolve));
+    else this.active++;
+    try { return await this.ask(method, params); }
+    finally {
+      // The turn passes straight to the next waiter, so `active` counts it without a gap another caller could take.
+      const next = this.waiting.shift();
+      if (next) next(); else this.active--;
+    }
+  }
+  private async ask(method: string, params: Message): Promise<Message> {
     const deadline = Date.now() + quiescingWaitMs;
     for (;;) {
       try { return await this.connection.request(method, params); }
       catch (error) {
-        if (!quiescing(error) || this.connection.closed || Date.now() >= deadline) throw error;
-        await delay(quiescingPollMs);
+        if (!(quiescing(error) || busy(error)) || this.connection.closed || Date.now() >= deadline) throw error;
+        await delay(busy(error) ? busyPollMs : quiescingPollMs);
       }
     }
   }
@@ -179,8 +210,11 @@ export class ExecutionHostClient {
   }
   async find(threadId: string): Promise<ExecutionRecord | undefined> {
     if (!this.capabilities.includes("gateway")) return;
-    const result = await this.request("execution/find", { threadId });
-    return result.found === false ? undefined : this.record(result);
+    const running = this.finds.get(threadId); if (running) return running;
+    const lookup = this.request("execution/find", { threadId }).then(result => result.found === false ? undefined : this.record(result))
+      .finally(() => { if (this.finds.get(threadId) === lookup) this.finds.delete(threadId); });
+    this.finds.set(threadId, lookup);
+    return lookup;
   }
   /**
    * Read the currently running gateway generations without acquiring one.  This is
@@ -189,7 +223,8 @@ export class ExecutionHostClient {
    */
   async generations(): Promise<ExecutionRecord[]> {
     if (!this.capabilities.includes("gateway")) return [];
-    const status = await this.request("execution/status", {});
+    // Answered at once by the host, outside its queue: it never waits behind this adapter's own lookups.
+    const status = await this.connection.request("execution/status", {});
     if (status.version !== 1 || !Array.isArray(status.generations)) {
       throw new Error("Shared executor returned invalid generation status");
     }

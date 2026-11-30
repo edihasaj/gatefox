@@ -24,6 +24,12 @@ controller (`runtime.controllerRelease`) already runs the installed release (any
 service root stays pending), and the native relay,
 only while its binary is byte-identical to the one the installed release ships (every
 current release reuses an earlier relay, 1.5.9 as of 1.7.1). Both change at the next natural start. A desktop adapter whose release ships the installed release's gateway SDK is retained too: it waits for its app's next launch rather than exiting under it ([services](services.md#desktop-adapters-wait-for-the-apps-next-launch)).
+Gateway processes whose command line names another `--config` file than the rollout's are
+not part of it, such as a test server under `/tmp` or a second install. They never move
+with this release, so they are left out of every count and reported only as
+`versions.foreign`. Two spellings of the same file count as the same configuration, and a
+process that names no `--config` is still counted. Stop leftover processes yourself; the
+rollout never signals them.
 Everything below still has to be current, including the execution host and its canary.
 A live-moved service whose host still runs the older release and refuses chats of the
 installed one is `blocked: release_skew`.

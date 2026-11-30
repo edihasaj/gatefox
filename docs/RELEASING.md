@@ -63,6 +63,18 @@ It verifies the canonical backend archive and production source, builds, signs,
 notarizes, assesses Gatekeeper, extracts the final signed ZIP for the runtime
 check, validates the signed updater flow against the existing app and CLI release,
 then writes immutable release assets under `.state/app-release/VERSION`.
+
+Archive work no longer needs an operator workaround on a slow or loaded Mac. Every app ZIP
+(the unsigned build ZIP, the notary upload and the final signed ZIP) is written with
+`ditto --zlibCompressionLevel 1`, which keeps a valid deflate archive that the updater and
+notarization accept at any level, in a fraction of the CPU time. Time limits are per command:
+`ditto` creating or extracting a ZIP gets 15 minutes, signing and verifying a whole bundle with
+`codesign` gets 5 minutes, `notarytool` gets 20 minutes, and short checks such as
+`stapler`, `spctl` and `security` keep 30 seconds. In `release-macos-app.mjs` the build step is
+capped at 45 minutes and the signing step, which makes two archives, notarizes and runs
+every `codesign` pass, at 90 minutes. The limits live in `scripts/macos-zip.mjs`. Do not put a
+`ditto` shim on `PATH` to add `--zlibCompressionLevel`; a command that fails with a limit error
+means the host really is stuck, so check its load before retrying.
 The signed runtime fixture declares its own JavaScript module type so unrelated
 files in the temporary directory cannot change the synthetic CLI semantics.
 

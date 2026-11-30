@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.3.8 — 2026-11-30
+
+- Chats load in seconds again when ChatGPT reconnects. The app asks about every chat in its sidebar at once, and each
+  unloaded gateway chat needed a host lookup. Past 64 waiting lookups the shared execution host closed the adapter's
+  whole control connection, so its generation leases went too and every waiting lookup failed with "Codex app-server
+  socket closed". A sidebar of about 80 chats took two to five minutes to settle. The adapter now keeps at most four
+  lookups at the host, shares one lookup per chat, and asks again when the host answers "Execution control busy",
+  which the host now replies instead of closing the connection. A chat read cut by a closed engine or host connection
+  is asked once more and re-attaches (`engine_read_retried`). See `docs/app-server-guide-chat-lifecycle.md`.
+- `gateway rollout` no longer stays pending because of gateway processes started with another configuration, such as
+  test servers left running under `/tmp`. They are reported as `versions.foreign` and left out of every count.
+- The service start removes leftover `<file>.<hex>.tmp` files more than an hour old from the state folder. A process
+  killed in the middle of an atomic write left one behind, and they had gathered over weeks.
+- The macOS app release no longer fails with "ditto failed" when zipping the app takes longer than 30 seconds on a
+  loaded Mac. App ZIPs are written at deflate level 1 with longer per-command limits.
+
 ## 2.3.7 — 2026-11-30
 
 - A desktop status poll while the registered relay has no listener stays visible in local diagnostics without sending a GlitchTip exception. Thanks to Edi for reporting the repeated alerts.
