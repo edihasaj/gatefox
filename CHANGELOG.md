@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- The in-app updater no longer reports a correctly signed app as "not signed" when the Mac is busy. Whole-bundle `codesign --verify --deep` and the Gatekeeper `spctl --assess` were stopped after 30 seconds, and on a Mac at load 77-90 a good signature took 45.6 seconds, so `status` and the 2.3.7 rollout failed with `unsafe_installation`. Those two checks now get 5 minutes and archive extraction 15 minutes, matching the release scripts, while single-binary checks keep 30 seconds and no signature, team, identifier or Gatekeeper check is relaxed. A check stopped by its limit is now answered with the existing `busy` code instead of `unsafe_installation`. See `docs/macos-updates.md`.
 - Chats load in seconds again when ChatGPT reconnects. The app asks about every chat in its sidebar at once, and each
   unloaded gateway chat needed a host lookup. Past 64 waiting lookups the shared execution host closed the adapter's
   whole control connection, so its generation leases went too and every waiting lookup failed with "Codex app-server

@@ -117,6 +117,27 @@ The CLI installer bounds each process/open-file inventory at 64 MiB so busy Macs
 can complete the release-retention check. A timeout, overflow or incomplete scan
 still prevents pruning; it never establishes that an old release is unused.
 
+## Time limits
+
+The updater's child processes have fixed limits, named in `src/app-updates/limits.ts`. They follow the release
+scripts (`scripts/macos-zip.mjs`) so a loaded Mac is not mistaken for a bad app. A limit only bounds the wait; it
+never relaxes a signature, team, identifier or Gatekeeper check.
+
+| Command | Limit |
+| --- | --- |
+| Whole-bundle `codesign --verify --deep` and `spctl --assess` of the app | 5 minutes |
+| Extracting the app ZIP or backend archive | 15 minutes |
+| `codesign -d` and per-binary `codesign --verify` | 30 seconds |
+| Canonical installer script | 3 minutes |
+| Other transaction helpers, release listing | 30 seconds |
+
+Checking the app reads every file, so it is limited by disk wait on a busy Mac: on Studio at load 77-90 a correct
+signature took 45.6 seconds, and the earlier 30 second limit reported it as "not signed". The foreground update, the
+service's pending install, and the verification of retained and incoming apps in the transaction all use the same
+checks and limits. A check stopped by its limit is not a signature failure: the update response carries the existing
+`busy` code with a message that the Mac is busy, and the next check or service tick tries again. An app that does
+not verify still returns `unsafe_installation`.
+
 ## Release availability
 
 The updater sees an app release only after its draft assets have all uploaded,

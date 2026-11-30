@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import test from "node:test";
 import { gzipSync } from "node:zlib";
 import { extractArchive, verifyChecksummedTree } from "../app-updates/archive.js";
+import { ARCHIVE_EXTRACT_TIMEOUT_MS } from "../app-updates/limits.js";
 import type { Command } from "../app-updates/types.js";
 
 const exec = promisify(execFile);
@@ -107,4 +108,18 @@ test("a canonical BSD tar backend archive extracts with executable files preserv
   const command: Command = async (file, args) => { await exec(file, args); return { code: 0, stdout: "", stderr: "" }; };
   const extracted = await extractArchive("tar", archive, destination, tarRoot, command);
   assert.ok((await stat(join(extracted, "install"))).mode & 0o100);
+}));
+
+test("archive extraction gets the 15 minute limit, so a loaded Mac can finish a large app ZIP", async () => fixture(async directory => {
+  const archive = join(directory, "app.zip"), destination = join(directory, "out"); await writeFile(archive, zip(normalZip()));
+  const limits: Array<number | undefined> = [];
+  const command: Command = async (_file, args, options) => {
+    limits.push(options?.timeoutMs);
+    await exec(process.platform === "darwin" ? "/usr/bin/ditto" : "/usr/bin/unzip",
+      process.platform === "darwin" ? args : ["-q", archive, "-d", destination]);
+    return { code: 0, stdout: "", stderr: "" };
+  };
+  await extractArchive("zip", archive, destination, root, command);
+  assert.deepEqual(limits, [ARCHIVE_EXTRACT_TIMEOUT_MS]);
+  assert.equal(ARCHIVE_EXTRACT_TIMEOUT_MS, 15 * 60_000);
 }));

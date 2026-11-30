@@ -197,3 +197,12 @@ test(`a real ZIP and canonical TAR stage a signed-policy update (${scheme.label}
   assert.equal(await processPendingAppUpdate(fixture.config, deps), false);
   assert.equal(calls.includes("/bin/sh"), false, "tampered stage never reaches the canonical installer");
 }));
+
+test("a verification stopped by its time limit is reported as busy, not as an unsafe installation", async () => withFixture(async fixture => {
+  const timedOut = Object.assign(new Error("verification did not finish in time"), { code: "verification_timeout" });
+  const result = await handleAppUpdate({ operation: "status", configPath: fixture.config }, { ...fixture.dependencies(), verifyApp: async () => { throw timedOut; } });
+  assert.equal(result.ok, false);
+  if (!result.ok) { assert.equal(result.error.code, "busy"); assert.match(result.error.message, /busy/); }
+  const unsigned = await handleAppUpdate({ operation: "status", configPath: fixture.config }, { ...fixture.dependencies(), verifyApp: async () => { throw new Error("not signed"); } });
+  assert.equal(unsigned.ok === false && unsigned.error.code, "unsafe_installation");
+}));
