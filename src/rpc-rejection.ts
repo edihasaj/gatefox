@@ -37,9 +37,11 @@ const engineRejections: ReadonlyArray<readonly [string, RegExp, Guard]> = [
   ["rollout_not_found", /^no rollout found for thread id /, any],
   ["thread_not_loaded", /^thread not loaded: /, any],
   ["thread_not_persisted", /^thread is not persisted and cannot be deleted: /, any],
-  ["engine_closed", /^Codex app-server (is closed|exited|socket closed)$|^The gateway executor (connection was lost|exited)/, any],
+  ["engine_closed", /^Codex app-server (is closed|exited|socket closed|socket is not open|socket failed|socket send failed)$|^The gateway executor (connection was lost|exited)/, any],
   ["engine_closed", /^Shared executor discovery was cancelled$/, any],
   ["engine_timeout", /^Codex app-server request timed out$/, any],
+  // The native relay accepted a connected-machine control request and never answered (NativeControlTimeoutError).
+  ["relay_timeout", /^Native connected-machine control timed out$/, any],
   ["invalid_params", /^Invalid request: /, any],
 ];
 

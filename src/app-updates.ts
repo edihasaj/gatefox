@@ -12,17 +12,14 @@ import { extractArchive, verifyChecksummedTree } from "./app-updates/archive.js"
 import { cleanupUpdateStage } from "./app-updates/cleanup.js";
 import { namesForAssets, namesForBackendArchive, releaseTagVersion } from "./app-updates/names.js";
 import { pruneRetained } from "./app-updates/retention.js";
+import { INSTALLER_TIMEOUT_MS, SHORT_COMMAND_TIMEOUT_MS } from "./app-updates/limits.js";
+import { trustedTeam, verificationTimeoutCode, verifyAppBundle } from "./app-updates/verify.js";
 import { githubDownload, githubReleases, runCommand } from "./app-updates/github.js";
 import { beginInstallationTransaction, committedInstallationTransaction, finalizeCommittedInstallationTransaction, finalizeRecoveredCommittedInstallationTransaction, recoverInstallationTransaction, resumeInstallationTransaction, runCanonicalInstall, swapAndCommitInstallationTransaction, type TransactionCommand } from "./app-updates/transaction.js";
 import { contained, fileDigest, newer, privateDirectory, readAppResourceJson, readJson, readProtectedJson, safeName, safeVersion, versionNumber, writePrivate } from "./app-updates/private-fs.js";
 import { updateLockName, updateStateFile, type AppUpdateResponse, type Command, type Release, type ReleaseAsset, type UpdateManifest, type UpdatePolicy, type UpdateRequest, type UpdateResult, type UpdateState } from "./app-updates/types.js";
 
 const maximumAsset = 1_500 * 1024 * 1024;
-const appIdentifier = "com.edihasaj.harness-gateway.app";
-const fixedServiceIdentifier = "com.edihasaj.harness-gateway.service";
-const fixedNodeIdentifier = "com.edihasaj.harness-gateway.node";
-const fixedUpdaterIdentifier = "com.edihasaj.harness-gateway.updater";
-const trustedTeam = "T8J48M4QVY";
 const unknown = "Updates are unavailable for this installation.";
 
 export interface AppUpdateDependencies {
@@ -95,23 +92,9 @@ async function defaultAppPath(installation: ManagedInstallation): Promise<string
   const suffix = "/Contents/Resources/backend/runtime";
   return target?.endsWith(suffix) ? target.slice(0, -suffix.length) : undefined;
 }
-export async function defaultVerifyApp(app: string, expectedTeam = trustedTeam, candidate = true): Promise<string> {
+export async function defaultVerifyApp(app: string, expectedTeam = trustedTeam, candidate = true, command: Command = runCommand): Promise<string> {
   if (process.platform !== "darwin") throw new Error("not signed");
-  const requirement = `anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and identifier "${appIdentifier}"`;
-  const verified = await runCommand("/usr/bin/codesign", ["--verify", "--deep", "--strict", `-R=${requirement}`, app], { timeoutMs: 30_000 });
-  const details = await runCommand("/usr/bin/codesign", ["-d", "--verbose=4", app], { timeoutMs: 30_000 });
-  const team = details.stderr.match(/(?:^|\n)TeamIdentifier=([A-Z0-9]{10})/)?.[1];
-  if (verified.code !== 0 || details.code !== 0 || team !== expectedTeam) throw new Error("not signed");
-  for (const [path, identifier] of [[join(app, "Contents/MacOS/GatewayService"), fixedServiceIdentifier],
-    ...(candidate ? [[join(app, "Contents/MacOS/GatewayUpdateInstaller"), fixedUpdaterIdentifier]] : []),
-    [join(app, "Contents/Resources/backend/runtime/bin/node"), fixedNodeIdentifier]]) {
-    const result = await runCommand("/usr/bin/codesign", ["--verify", "--strict",
-      `-R=anchor apple generic and certificate leaf[subject.OU] = "${team}" and identifier "${identifier}"`, path], { timeoutMs: 30_000 });
-    if (result.code !== 0) throw new Error("not signed");
-  }
-  const gatekeeper = await runCommand("/usr/sbin/spctl", ["--assess", "--type", "execute", "--verbose=4", app], { timeoutMs: 30_000 });
-  if (gatekeeper.code !== 0 || !/source=Notarized Developer ID/.test(`${gatekeeper.stdout}\n${gatekeeper.stderr}`)) throw new Error("not notarized");
-  return team;
+  return verifyAppBundle(command, app, expectedTeam, candidate);
 }
 async function defaultAppRunning(_app: string): Promise<boolean> {
   const result = await runCommand("/usr/bin/pgrep", ["-x", "GatewayApp"], { timeoutMs: 2000, stdoutLimit: 4096 });
@@ -121,7 +104,7 @@ async function defaultAppRunning(_app: string): Promise<boolean> {
 }
 function transactionCommand(command: Command): TransactionCommand {
   return async (program, args, signal) => {
-    const result = await command(program, args, { timeoutMs: program === "/bin/sh" ? 180_000 : 30_000, signal });
+    const result = await command(program, args, { timeoutMs: program === "/bin/sh" ? INSTALLER_TIMEOUT_MS : SHORT_COMMAND_TIMEOUT_MS, signal });
     if (result.code !== 0) throw new Error("transaction command failed");
   };
 }
@@ -239,6 +222,7 @@ export async function handleAppUpdate(request: unknown, dependencies: AppUpdateD
     return await install(ctx, candidate, latest, dependencies);
   } catch (error) {
     const code = (error as { code?: string }).code;
+    if (code === verificationTimeoutCode) return failure("busy", "The update could not be verified in time because this Mac is busy. Try again shortly.");
     return failure(code === "auth_required" ? "auth_required" : code === "busy" ? "busy" : code === "invalid_configuration" ? "invalid_configuration" : "unsafe_installation", message(code || ""));
   } finally { await release?.(); }
 }
