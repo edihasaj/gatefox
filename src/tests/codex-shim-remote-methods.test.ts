@@ -144,6 +144,7 @@ test("rejection names come only from the fixed list", () => {
     ["turn/start", { code: -32001, message: "The gateway executor connection was lost; resume this chat to reconnect to its saved or running session." }, "engine_closed"],
     ["thread/start", { code: -32001, message: "Shared executor discovery was cancelled" }, "engine_closed"],
     ["turn/start", { code: -32001, message: "Codex app-server request timed out" }, "engine_timeout"],
+    ["remoteControl/client/list", { message: "Native connected-machine control timed out" }, "relay_timeout"],
     ["thread/resume", { code: -32600, message: "Invalid request: missing field `threadId`" }, "invalid_params"],
     ["thread/read", { code: -32001, message: "private text /Users/someone/secret" }, "other"],
   ];

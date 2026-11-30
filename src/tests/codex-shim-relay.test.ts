@@ -55,11 +55,12 @@ async function bindBlocked(path: string): Promise<boolean> {
 }
 
 /** A relay that is really there: its socket answers regardless of its last cloud status. */
-async function liveRelay(home: string, status = "connected") {
+async function liveRelay(home: string, status = "connected", silent = false) {
   await mkdir(join(home, "app-server-control"), { recursive: true, mode: 0o700 });
   await writeFile(join(home, "status.json"), JSON.stringify({ status }));
   const http = createServer(); const ws = new WebSocketServer({ server: http });
   ws.on("connection", client => client.on("message", data => {
+    if (silent) return;
     const request = JSON.parse(data.toString()) as { id: number; method: string };
     client.send(JSON.stringify({ id: request.id, result: { transport: "relay", method: request.method } }));
   }));
@@ -167,4 +168,32 @@ test("a reachable registered relay owns control even when its cloud status is er
       }
     } finally { await adapter_.close(); }
   } finally { await stop(); files.close(); await rm(files.directory, { recursive: true, force: true }); await own.remove(); }
+});
+
+test("a relay that accepts a device list request and never answers is reported once, not once per poll", { skip: process.platform === "win32", timeout: 30000 }, async t => {
+  const files = await shimFiles({ serve: false }); const own = await privateHome(); const home = join(own.relayRoot, "su");
+  await mkdir(join(home, "app-server-control"), { recursive: true, mode: 0o700 });
+  await registered(home, files.value.stateDirectory, files.nativeHome);
+  const reported: string[] = [];
+  const collector = createServer(async (request, response) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(Buffer.from(chunk));
+    reported.push(JSON.parse(Buffer.concat(chunks).toString()).tags.where);
+    response.writeHead(200).end();
+  });
+  await new Promise<void>(resolve => collector.listen(0, "127.0.0.1", resolve));
+  await writeFile(join(files.value.stateDirectory, "glitchtip.dsn"), `http://fixture@127.0.0.1:${(collector.address() as { port: number }).port}/1`, { mode: 0o600 });
+  let stop: (() => Promise<void>) | undefined;
+  try {
+    try { stop = await liveRelay(home, "connected", true); }
+    catch { return void t.skip("this machine will not bind a private relay socket"); }
+    const adapter_ = await adapter({ ...files.env, HOME: own.home, GATEWAY_ERROR_REPORTS: "on", GATEWAY_NATIVE_CONTROL_TIMEOUT_MS: "300" }, files.backend, files.cli, files.config);
+    try {
+      await adapter_.rpc("initialize", { clientInfo: { name: "Codex Desktop", version: "1" }, capabilities: {} });
+      const reply = await adapter_.rawRpc("remoteControl/client/list");
+      assert.equal((reply.error as Message).message, "Native connected-machine control timed out", "the client-facing error is unchanged");
+      for (let i = 0; i < 100 && !reported.includes("native_control"); i++) await delay(20);
+      assert.deepEqual(reported, ["native_control"], "the wedged relay is reported by the connection, not by the rpc");
+    } finally { await adapter_.close(); }
+  } finally { await stop?.(); collector.closeAllConnections(); await new Promise<void>(resolve => collector.close(() => resolve())); files.close(); await rm(files.directory, { recursive: true, force: true }); await own.remove(); }
 });

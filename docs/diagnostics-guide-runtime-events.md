@@ -81,7 +81,8 @@ from the engine's or adapter's message, which is itself never stored: `adapter_r
 the desktop's projectless `~` that is not absolute), `prediction_fork_overrides`,
 `prediction_fork_parent`, `no_active_process`, `process_not_running`,
 `duplicate_process_handle`, `spawn_failed`, `rollout_not_found`, `thread_not_loaded`,
-`thread_not_persisted`, `engine_closed`, `engine_timeout`, or `other`. `gateway
+`thread_not_persisted`, `engine_closed`, `engine_timeout`, `relay_timeout` (the native relay accepted a
+connected-machine control request and never answered), or `other`. `gateway
 diagnostics` groups non-routing RPC errors by `rejection` when it is more specific
 than `other` (and by `errorClass` otherwise); adapter routing errors stay grouped by
 their fixed `reason`.
@@ -89,6 +90,8 @@ their fixed `reason`.
 A `remoteControl/status/read` poll during a registered relay restart can find a missing socket or a socket with no listener. The adapter returns the RPC error, records `rpc_error`, and retries the connection. GlitchTip receives exceptions for other handshake failures and for explicit control operations that fail during the outage.
 
 A request that fails because the engine connection ended or was never open is not reported to GlitchTip, whether the engine is a child process ("Codex app-server exited") or a shared engine reached over its socket ("Codex app-server socket closed", "is closed", "socket is not open"). Both adapters reject it with `AppServerExitedError`, so one engine drop no longer produces one exception per in-flight request; the engine's end is recorded once as `engine_exit` telemetry, and each client still receives the same error text and `rpc_error` with rejection `engine_closed`. A request timeout is still reported. When the socket connection itself fails abnormally (an invalid frame, invalid JSON, a failed or overflowing send, a socket error, or a connect timeout), the connection reports one exception with `where` set to `engine_socket`, however many requests were in flight. A normal close, or a stop the adapter started, reports nothing.
+
+A relay that accepts a control request and never answers, such as `remoteControl/client/list` while the relay waits on its cloud call, makes the request fail after 45 seconds with `Native connected-machine control timed out` (`rejection: relay_timeout`). The adapter then treats the connection as wedged: it closes the socket, fails any other request waiting on it, and reconnects after one second, so the next poll gets a fresh connection instead of waiting another 45 seconds. GlitchTip receives one `NativeControlTimeoutError` with `where` `native_control` for each wedged connection, not one exception per poll; every timed-out request still records `rpc_error`. `GATEWAY_NATIVE_CONTROL_TIMEOUT_MS` shortens the limit for tests.
 
 Verified native file-read failures distinguish `file_not_found` from
 `path_permission_denied`. Native process startup distinguishes
