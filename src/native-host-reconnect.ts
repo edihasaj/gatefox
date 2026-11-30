@@ -56,16 +56,7 @@ export async function reconnectNativeHost(options: NativeHostReconnect): Promise
       client = await bounded(discovering).catch(error => { void discovering.then(late => late.close(), () => {}); throw error; });
       const record = await bounded(options.acquire(client));
       connection = options.connect(record);
-      await bounded(Promise.resolve(connection.ready));
-      await bounded(connection.request("initialize", options.initialized));
-      connection.send({ method: "initialized", params: {} });
-      let resumed = 0; let failed = 0;
-      for (const threadId of options.threads) {
-        if (options.signal.aborted) break;
-        // A chat deleted or archived meanwhile cannot be resumed; the app learns that on its own next request.
-        try { await bounded(connection.request("thread/resume", { threadId, excludeTurns: true })); resumed++; }
-        catch (error) { if (options.signal.aborted || Date.now() >= deadline) throw error; failed++; }
-      }
+      const { resumed, failed } = await joinNativeEngine(connection, options.initialized, options.threads, bounded, options.signal, deadline);
       if (Date.now() >= deadline || options.signal.aborted || !options.eligible() || client.closed || connection.closed) throw new Error("The reconnected host was lost again");
       return { client, record, connection, resumed, failed };
     } catch {
@@ -75,4 +66,23 @@ export async function reconnectNativeHost(options: NativeHostReconnect): Promise
     }
   }
   return undefined;
+}
+
+/**
+ * Brings a freshly connected native engine to where the app's session was: the app's own `initialize`, then a resume of every
+ * native chat the session had loaded. Each wait goes through `bounded`. A chat that cannot be resumed (deleted or archived
+ * meanwhile) is counted and skipped; the app learns that on its own next request.
+ */
+export async function joinNativeEngine(connection: NativeRpcConnection, initialized: Message, threads: string[],
+  bounded: <T>(work: Promise<T>) => Promise<T>, signal: AbortSignal, deadline: number): Promise<{ resumed: number; failed: number }> {
+  await bounded(Promise.resolve(connection.ready));
+  await bounded(connection.request("initialize", initialized));
+  connection.send({ method: "initialized", params: {} });
+  let resumed = 0; let failed = 0;
+  for (const threadId of threads) {
+    if (signal.aborted) break;
+    try { await bounded(connection.request("thread/resume", { threadId, excludeTurns: true })); resumed++; }
+    catch (error) { if (signal.aborted || Date.now() >= deadline) throw error; failed++; }
+  }
+  return { resumed, failed };
 }

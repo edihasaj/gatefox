@@ -217,7 +217,8 @@ test("adapters whose host runs without native sharing each run a private engine 
     const first = await f.create(); const second = await f.create();
     for (const { adapter } of [first, second]) { assert.notEqual(adapter.native.shared, true); assert.equal((adapter as unknown as { sharedGateway?: boolean }).sharedGateway, true); }
     await until(async () => (await f.launches()).length === 2, "both engine starts");
-    const launches = await f.launches(); const engines = [first, second].map(({ adapter }) => (adapter.native as unknown as { pid: number }).pid);
+    // A fallback engine sits inside a movable connection (docs/native-handback.md); `enginePid` reads the process under it.
+    const launches = await f.launches(); const engines = [first, second].map(({ adapter }) => adapter.enginePid(adapter.native));
     assert.deepEqual(launches.map(launch => launch.kind), ["stdio", "stdio"]); assert.deepEqual(launches.map(launch => launch.pid), engines);
     // Each engine found its lease written before it started.
     for (const launch of launches) { assert.equal(launch.lease?.private, true); assert.ok(launch.lease?.hostPid); }
