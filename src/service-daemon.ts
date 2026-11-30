@@ -10,6 +10,7 @@ import { activatePendingNativeSharing } from "./service-native-staging.js";
 import { activatePendingClaudeConsolidation } from "./service-claude-staging.js";
 import { runServiceSupervisor } from "./service-supervisor.js";
 import { offerLoginKeychainUnlock } from "./mac-login-keychain.js";
+import { sweepStaleStateTemps } from "./state-temp-sweep.js";
 
 export interface ServiceDaemonDependencies {
   /** Sets CODEX_CLI_PATH for the login session; never rejects. It runs before anything else the daemon starts. */
@@ -42,6 +43,8 @@ export async function runServiceDaemon(configPath: string, overrides: Partial<Se
   const path = resolve(configPath); const config = await loadConfig(path);
   // A rollback below records its event before the supervisor configures telemetry for itself.
   configureTelemetry(config.stateDirectory, "service");
+  // Leftovers of writes cut by a killed process; in the background, so it never delays the steps below.
+  void sweepStaleStateTemps(config.stateDirectory).catch(() => {});
   // First, before consolidation, waits, the network or any child: ChatGPT, a login item, can already be starting.
   // Only a preset that just set this gateway's own wrapper can make a reopened app use it.
   await deps.recover(config.stateDirectory, await deps.preset(config.stateDirectory));
