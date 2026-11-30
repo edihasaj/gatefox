@@ -25,6 +25,7 @@ import { AppServerRoutingError } from "./app-server-routing-error.js";
 import { gatewayProviderIds, nativeIdentityProvider, savedChatProvider } from "./executor-identity.js";
 import { translateGatewaySchedulerRoots } from "./app-server-scheduler-roots.js";
 import { promoteModelSwitch } from "./app-server-step-promotion.js";
+import { inheritWrapperCliPath } from "./node-repl-cli-path.js";
 
 export { AppServerRoutingError };
 type ObjectValue = Record<string, unknown>;
@@ -390,7 +391,9 @@ export class AppServerRouter {
    * same queue: one connection's configuration writes must reach the native engine in send
    * order, and a write that fails must not hold back the writes queued behind it.
    */
-  private async writeConfig(method: string, params: ObjectValue): Promise<ObjectValue> {
+  private async writeConfig(method: string, request: ObjectValue): Promise<ObjectValue> {
+    // ChatGPT stores the gateway wrapper as node_repl's CLI path; Local Work refuses that literal (see node-repl-cli-path.ts).
+    const params = inheritWrapperCliPath(method, request, this.config.stateDirectory);
     const { privateEdits, nativeEdits } = partitionConfigEdits(configEdits(method, params));
     if (nativeEdits.length) {
       // The engine resolves a relative path in a native value against its own home, never against the

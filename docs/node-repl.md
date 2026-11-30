@@ -5,6 +5,7 @@ read_when:
   - Changing the reviewer route, the `auto_review` catalog field or `autoReview` telemetry
   - Investigating why browser, Chrome or computer use is on or off in a gateway chat
   - Investigating a rejected model switch during a running turn
+  - Local Work refuses a new chat with "Local Work cannot use a REPL CLI path set in env"
 ---
 
 # node_repl on gateway rows
@@ -284,6 +285,26 @@ turn and keeps the next-turn behaviour when this check refuses it
   `gateway diagnostics`.
 - If the route is unavailable, review-required rows have no browser for that executor
   generation.
+
+## ChatGPT's node_repl configuration write
+
+ChatGPT writes its `node_repl` MCP server into the native `~/.codex/config.toml` at every
+launch and plugin change, replacing the whole `[mcp_servers.node_repl]` table. It copies its
+own `CODEX_CLI_PATH` into that table's `env`, and under the adapter that value is the
+gateway's desktop wrapper. ChatGPT 26.1120 and later refuse to open a Local Work chat while
+the table holds a CLI path as a literal, with "Local Work cannot use a REPL CLI path set in
+env. Remove the override or use env_vars to inherit it."
+
+The adapter rewrites that one write before it reaches the native engine
+(`src/node-repl-cli-path.ts`): when `env.CODEX_CLI_PATH` names this gateway's own wrapper, it
+is removed from `env` and `CODEX_CLI_PATH` is added to `env_vars`. Any other path, and any
+other server, is forwarded as the app sent it. The shared native engine runs without
+`CODEX_CLI_PATH`, so node_repl then gets the app's own CLI from the app's launcher. The
+wrapper sends every command except `app-server` to that same CLI, so node_repl behaves the
+same.
+
+A config written before this fix keeps the literal until ChatGPT next writes the table
+through the adapter, which happens at its next launch.
 
 ## Check script
 
