@@ -18,6 +18,9 @@
 
 ## 2.3.7 — 2026-11-30
 
+## Unreleased
+- The macOS app release no longer fails with "ditto failed" when zipping the app takes longer than 30 seconds on a loaded Mac. App ZIPs are now written at the fast deflate level, archive creation and extraction get their own 15 minute limit, whole-bundle `codesign` passes get 5 minutes while short checks keep 30 seconds, and the release script's build and signing steps get 45 and 90 minutes, so operators no longer need a `ditto` shim on `PATH`. See `docs/RELEASING.md`.
+- A shared engine dropping its socket no longer sends one GlitchTip exception for every request that was in flight (HARNESS-GATEWAY-V, -17, -14, -9 and -10). Those requests now fail with the same text as before and are recorded once as engine exit telemetry, as they already were for a child-process engine, and a genuine socket fault such as an invalid frame or an overflowing send queue is reported once per connection as `engine_socket`. Request timeouts are still reported.
 - A desktop status poll while the registered relay has no listener stays visible in local diagnostics without sending a GlitchTip exception. Thanks to Edi for reporting the repeated alerts.
 
 ## 2.3.6 — 2026-11-29
