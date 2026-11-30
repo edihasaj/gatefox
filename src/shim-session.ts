@@ -4,7 +4,7 @@ import { AppServerRouter, AppServerRoutingError, inheritsParentSettings } from "
 import { AppServerBackends } from "./app-server-backends.js";
 import { DesktopCatalog } from "./desktop-catalog.js";
 import { AppServerExitedError, isId, jsonLines, object, type Message } from "./app-server-connection.js";
-import { NativeControl, NativeRelayOfflineError } from "./native-control.js";
+import { NativeControl, NativeControlTimeoutError, NativeRelayOfflineError } from "./native-control.js";
 import { readNativePickerPreferences } from "./native-picker-preferences.js";
 import { TurnTelemetry, errorClass } from "./turn-telemetry.js";
 import { AnnouncedThreads, describeChat } from "./announced-threads.js";
@@ -165,7 +165,9 @@ export async function shimSession(executable: string, args: string[], config: Ga
           // Routing errors carry fixed gateway text; other failures are classified only.
           const routing = error instanceof AppServerRoutingError;
           const offlineStatusPoll = message.method === "remoteControl/status/read" && error instanceof NativeRelayOfflineError;
-          if (failure.code === undefined && !routing && !offlineStatusPoll && !(error instanceof AppServerExitedError)) reportException(failure, `rpc:${message.method}`);
+          // NativeControl reports a wedged relay once per connection, so a timed-out poll is not reported again here.
+          const wedgedRelay = error instanceof NativeControlTimeoutError;
+          if (failure.code === undefined && !routing && !offlineStatusPoll && !wedgedRelay && !(error instanceof AppServerExitedError)) reportException(failure, `rpc:${message.method}`);
           telemetry("rpc_error", { method: message.method, code: failure.code || -32603, ...(routing ? { reason: failure.message } : { errorClass: errorClass(failure.message) }),
             rejection: rpcRejection(String(message.method), failure, routing) });
           return answer({ id: message.id, error: { code: failure.code || -32603, message: failure.message, ...(failure.data === undefined ? {} : { data: failure.data }) } });
