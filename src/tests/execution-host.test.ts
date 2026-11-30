@@ -325,15 +325,24 @@ test("execution host recovers a dead inode-matched socket and preserves live gen
   } finally { orphan?.kill("SIGKILL"); await host?.close(); await f.clean(); }
 });
 
-test("execution control bounds queued frames and closes raw sockets during owned shutdown", { timeout: 15000 }, async () => {
+test("execution control refuses requests past its queue without dropping the connection, and closes raw sockets during owned shutdown", { timeout: 15000 }, async () => {
   const f = await fixture(); let host; let client; let raw;
   try {
     host = await startExecutionHost(f); const path = join(f.hostHome, "host.sock");
     client = new WebSocket(`ws+unix://${path}:/`); client.on("error", () => {}); await once(client, "open");
-    const closed = once(client, "close");
+    const replies = new Map<number, { result?: unknown; error?: { message: string } }>(); let closed = false;
+    client.on("message", bytes => { const reply = JSON.parse(bytes.toString()); replies.set(reply.id, reply); });
+    client.on("close", () => { closed = true; });
     client.send(JSON.stringify({ id: 1, method: "execution/acquire", params: f.descriptor() }));
     for (let id = 2; id <= 65; id++) client.send(JSON.stringify({ id, method: "execution/status", params: {} }));
-    assert.equal((await closed)[0], 1013);
+    for (let i = 0; i < 2000 && replies.size < 65; i++) await delay(5);
+    assert.equal(replies.size, 65, "every request is answered");
+    const refused = [...replies.values()].filter(reply => reply.error);
+    assert.ok(refused.length >= 1 && refused.every(reply => /^Execution control busy/.test(reply.error!.message)), "only the requests past the queue are refused, as busy");
+    assert.equal(closed, false); assert.equal(client.readyState, WebSocket.OPEN, "the connection and its leases stay");
+    client.send(JSON.stringify({ id: 66, method: "execution/status", params: {} }));
+    for (let i = 0; i < 2000 && !replies.has(66); i++) await delay(5);
+    assert.ok(replies.get(66)?.result, "the connection keeps serving once the queue drains");
     raw = connect(path); await once(raw, "connect"); const rawClosed = once(raw, "close");
     await host.close(); host = undefined; await rawClosed;
   } finally { client?.terminate(); raw?.destroy(); await host?.close(); await f.clean(); }

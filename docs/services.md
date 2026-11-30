@@ -113,3 +113,10 @@ Read [shared native session ownership](services-shared-executors.md#shared-nativ
 ## Automatic model selection maintenance
 
 Read [automatic model selection maintenance](services-releases.md#automatic-model-selection-maintenance) in the focused guide.
+
+## Leftover temporary files
+
+The atomic writers in the state folder write `<file>.<16 hex>.tmp` first, then rename or link it into place, and remove
+it themselves when a write fails. Only a process killed between those two steps leaves one behind. Each service start
+removes such files from the top of the state folder once they are more than an hour old. It removes only plain files of
+that exact shape: folders, links and any other name stay.
