@@ -3,6 +3,7 @@ summary: 'Foreground and background signed app updates from standard GateFox Git
 read_when:
   - Changing the macOS app updater or app release assets
   - Investigating an unavailable, deferred, or rolled-back app update
+  - An update stays at waiting_for_app_exit, `app_update_pending_failed` appears, or `gateway health` reports an installation lock
 ---
 
 # macOS app updates
@@ -128,6 +129,7 @@ never relaxes a signature, team, identifier or Gatekeeper check.
 | Whole-bundle `codesign --verify --deep` and `spctl --assess` of the app | 5 minutes |
 | Extracting the app ZIP or backend archive | 15 minutes |
 | `codesign -d` and per-binary `codesign --verify` | 30 seconds |
+| `pgrep -x GatewayApp`, which asks whether GateFox is open | 30 seconds (2 seconds before 2.4.2) |
 | Canonical installer script | 3 minutes |
 | Other transaction helpers, release listing | 30 seconds |
 
@@ -137,6 +139,26 @@ service's pending install, and the verification of retained and incoming apps in
 checks and limits. A check stopped by its limit is not a signature failure: the update response carries the existing
 `busy` code with a message that the Mac is busy, and the next check or service tick tries again. An app that does
 not verify still returns `unsafe_installation`.
+
+## A busy or stuck installation
+
+Updates and the installer take `<install root>/.gateway-installation-lock` (a folder) and the update lock beside it.
+Since 2.4.2 a request that finds either held answers `busy` ("Another update or installation is in progress"), not
+`unsafe_installation`. When the service's minute tick cannot apply a staged update, it records
+`app_update_pending_failed` once per reason per process: `installation_busy`, `verify_timeout`, `app_activity` (the
+`pgrep` above could not answer) or `other`. Before 2.4.2 that tick failed silently and reported `idle`.
+
+The installation lock is never broken automatically: `scripts/install.sh` takes it with a bare `mkdir` and records no
+owner, so an empty lock can belong to a live installer. A killed install leaves it behind, and then every update
+fails. `gateway health` warns once the lock is more than an hour old. To recover without restarting anything:
+
+1. Check that no installer or update runs: no `install --prefix`, `--update-transaction`, `bootstrap-app-update`,
+   `ditto` or `codesign` process.
+2. `rmdir` the lock folder. It only succeeds while the folder is empty.
+3. The service's next tick recovers an interrupted transaction (`app-update-transaction.json`) on its own, by rolling
+   it back or finishing it, and then applies the staged update.
+
+On Studio on 30 November 2026 a 2.3.9 install killed at 21:43 left both behind; updates failed until 01:25.
 
 ## Release availability
 

@@ -11,6 +11,7 @@ import { nativeRegistrationPath } from "./native-pause.js";
 import { appFindings, componentFindings, errorFindings, inferenceFindings, nativePaused, relayFindings, serviceFindings, smokeFindings, statusFields, upgradeFindings, type RelayHealth, type ServiceStatus } from "./health-checks.js";
 import { desktopFindings } from "./health-desktop.js";
 import { appPathFromPlan, detectAppChange, readAppInfo } from "./health-app.js";
+import { installLockFindings } from "./health-install-lock.js";
 import { healthWindowMs, exitCodeFor, verdictOf, type AppInfo, type Exec, type Finding, type HealthReport, type InferenceProbe, type PushOutcome, type SmokeOutcome, type Verdict } from "./health-types.js";
 import { emptySignals, readHealthTelemetry, refusalOngoingMs, summarizeHealthEvents, type HealthEvent } from "./health-telemetry.js";
 import { pushFindings, pushVerdict, pushUrlPath, readPushUrl, type PushUrlReader } from "./health-push.js";
@@ -73,6 +74,8 @@ export interface HealthDeps {
   relay?: (stateDirectory: string) => Promise<RelayHealth>;
   /** When the installed `current` link was switched; the clock a lag becomes stale on. */
   switchedAt?: (moduleUrl?: string) => Promise<number | undefined>;
+  /** A leftover installation lock that blocks app updates (see health-install-lock.ts). */
+  installLock?: (now: number) => Promise<Finding[]>;
 }
 
 const owned = (path: string) => access(path, constants.F_OK).then(() => true, () => false);
@@ -192,6 +195,7 @@ export async function runHealth(options: HealthOptions, deps: HealthDeps = {}): 
     { installed: false, components: [], published: false });
   const relay = await note<RelayHealth>("relay", () => (deps.relay ?? (directory => readRelayHealth(directory, readFile)))(options.stateDirectory), { registered: false });
   const switched = await note("release switch", () => (deps.switchedAt ?? releaseSwitchedAt)(deps.moduleUrl), undefined);
+  const installLock = await note<Finding[]>("install lock", () => (deps.installLock ?? (at => installLockFindings(at, locateInstall(deps.moduleUrl).roots)))(now), []);
   // The service's own start is a recovery marker: whatever it was refusing as the old release, it no longer is.
   // Only once it has stayed up that long, so a service that crashes and restarts cannot keep resetting the verdict.
   const serviceStarts = versions.processes.filter(row => row.role === "service").map(row => Date.parse(row.startedAt))
@@ -221,7 +225,7 @@ export async function runHealth(options: HealthOptions, deps: HealthDeps = {}): 
     ...appFindings(app, change.changed), ...components.findings, ...upgradeFindings(plan, laggingWithService(components.lagging, versions, status), components.stale, trustedSnapshot(versions, status) ? status.controllerRelease : undefined, versions.installed, trustedSnapshot(versions, status) ? status.liveUpdates : undefined),
     ...serviceFindings(status, signals), ...relayFindings(status, relay, now), ...inferenceFindings(inference, versions.installed),
     ...errorFindings(signals, nativePaused(status)), ...desktop, ...smokeFindings(smoke.outcome.result, smoke.outcome.phase),
-    ...unreadable,
+    ...installLock, ...unreadable,
   ];
   const report: HealthReport = {
     at, verdict: verdictOf(findings), findings,
