@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createServer, type Server } from "node:http";
-import { constants } from "node:fs";
+import { constants, rmSync } from "node:fs";
 import { open, opendir, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, isAbsolute, relative, resolve } from "node:path";
@@ -45,11 +45,15 @@ export interface NativeRuntimeStatusOptions {
 
 let runtimeRootOverride: string | undefined;
 export function nativeRuntimeRoot(): string { return runtimeRootOverride ?? testSafeRoot(resolve(homedir(), ".local/state/gw-runtime"), "native runtime status root"); }
-export function setNativeRuntimeRootForTests(root?: string): void { runtimeRootOverride = root ? resolve(root) : undefined; }
+export function setNativeRuntimeRootForTests(root?: string): void {
+  // A test override places sockets in a /tmp folder outside the test's own temp root; remove it when the override ends.
+  if (runtimeRootOverride) rmSync(testSocketRoot(runtimeRootOverride), { recursive: true, force: true });
+  runtimeRootOverride = root ? resolve(root) : undefined;
+}
+function testSocketRoot(override: string): string { return resolve("/tmp", `gw-runtime-test-${hash(override)}`); }
 function runtimeSocketRoot(): string {
-  const suffix = runtimeRootOverride ? `test-${hash(runtimeRootOverride)}` : String(process.getuid?.() ?? "user");
-  const root = resolve("/tmp", `gw-runtime-${suffix}`);
-  return runtimeRootOverride ? root : testSafeRoot(root, "native runtime status sockets", { fixed: true });
+  if (runtimeRootOverride) return testSocketRoot(runtimeRootOverride);
+  return testSafeRoot(resolve("/tmp", `gw-runtime-${String(process.getuid?.() ?? "user")}`), "native runtime status sockets", { fixed: true });
 }
 
 function object(value: unknown): Message | undefined { return value && typeof value === "object" && !Array.isArray(value) ? value as Message : undefined; }
