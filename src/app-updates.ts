@@ -7,7 +7,8 @@ import { readSnapshot, type ConfigSnapshot } from "./app-management/storage.js";
 import { managedAppServiceBinding } from "./app-background.js";
 import { managedInstallationForCommand, type ManagedInstallation } from "./app-runtime.js";
 import { readServicePlan, type ServicePlan } from "./service-plan.js";
-import { withPrivateFileLock } from "./private-file-lock.js";
+import { lockBusyCode, withPrivateFileLock } from "./private-file-lock.js";
+import { appActivityUnavailable, recordPendingFailure } from "./app-updates/pending-failure.js";
 import { extractArchive, verifyChecksummedTree } from "./app-updates/archive.js";
 import { cleanupUpdateStage } from "./app-updates/cleanup.js";
 import { namesForAssets, namesForBackendArchive, releaseTagVersion } from "./app-updates/names.js";
@@ -97,10 +98,11 @@ export async function defaultVerifyApp(app: string, expectedTeam = trustedTeam, 
   return verifyAppBundle(command, app, expectedTeam, candidate);
 }
 async function defaultAppRunning(_app: string): Promise<boolean> {
-  const result = await runCommand("/usr/bin/pgrep", ["-x", "GatewayApp"], { timeoutMs: 2000, stdoutLimit: 4096 });
+  // At load 80 this took 1.4 to 2.5 s, so the former 2 s limit failed about half the ticks (1 Dec 2026).
+  const result = await runCommand("/usr/bin/pgrep", ["-x", "GatewayApp"], { timeoutMs: SHORT_COMMAND_TIMEOUT_MS, stdoutLimit: 4096 });
   if (result.code === 0) return true;
   if (result.code === 1) return false;
-  throw new Error("app activity is unavailable");
+  throw new Error(appActivityUnavailable);
 }
 function transactionCommand(command: Command): TransactionCommand {
   return async (program, args, signal) => {
@@ -223,6 +225,8 @@ export async function handleAppUpdate(request: unknown, dependencies: AppUpdateD
   } catch (error) {
     const code = (error as { code?: string }).code;
     if (code === verificationTimeoutCode) return failure("busy", "The update could not be verified in time because this Mac is busy. Try again shortly.");
+    // Another update or an installer holds the installation; that is not an unsafe installation (see `gateway health`).
+    if (code === lockBusyCode) return failure("busy", "Another update or installation is in progress on this Mac. Try again shortly.");
     return failure(code === "auth_required" ? "auth_required" : code === "busy" ? "busy" : code === "invalid_configuration" ? "invalid_configuration" : "unsafe_installation", message(code || ""));
   } finally { await release?.(); }
 }
@@ -354,7 +358,7 @@ export async function processPendingAppUpdate(configPath: string, dependencies: 
       await installPending(ctx, dependencies); return true;
     }
     finally { await release(); }
-  } catch { return false; }
+  } catch (error) { recordPendingFailure(error); return false; }
 }
 
 /** Cheap service tick: reads only private gateway-owned state. It never verifies,
