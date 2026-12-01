@@ -6,7 +6,7 @@ import { object } from "../app-server-connection.js";
 import { startExecutionHost } from "../execution-host.js";
 import { sdkIdentity } from "../execution-host-storage.js";
 import { nativeHomeOwnerPath, privateNativeHolders, readNativeHomeOwner } from "../native-execution-host-storage.js";
-import { writeHandbackFile } from "../native-handback-file.js";
+import { readHandbackFile, writeHandbackFile } from "../native-handback-file.js";
 import { setHandbackTimingForTests } from "../native-handback.js";
 import { configureTelemetry } from "../telemetry.js";
 import { fallbackFixture } from "./native-fallback-fixture.js";
@@ -66,26 +66,45 @@ test("idle private engines hand the native home back to the host in place, and t
   } finally { await Promise.allSettled([...f.adapters].map(adapter => adapter.stop())); await host?.close(); await f.clean(); setHandbackTimingForTests(); }
 });
 
-test("a busy holder vetoes the handback, and the idle one runs a private engine again with its chats", { timeout: 90000 }, async () => {
-  setHandbackTimingForTests({ checkMs: 60_000, pollMs: 50, idleMs: 0, windowMs: 10_000, joinGraceMs: 200, retryMs: 50, backoffMs: [60_000] });
+test("a holder that never answers keeps the home, and the idle one runs a private engine again with its chats", { timeout: 90000 }, async () => {
+  // The other holder stands for one of an older release, which never answers a handback, as ChatGPT's 2.3.6 adapter on
+  // Studio (1 Dec 2026). It used to be a busy 2.4 holder that vetoes, but the two then raced to the record: when the busy
+  // one read it first, the idle one never drained, about two runs in five.
+  const timing = { checkMs: 60_000, pollMs: 50, idleMs: 0, windowMs: 5_000, joinGraceMs: 200, retryMs: 50, backoffMs: [60_000] };
+  setHandbackTimingForTests(timing);
   const f = await fallbackFixture(); const since = Date.now() - 1000; configureTelemetry(f.config.stateDirectory, "test");
   let host: Awaited<ReturnType<typeof startExecutionHost>> | undefined;
   try {
     const idle = await f.create(); await idle.adapter.request("initialize", initialize);
     await idle.adapter.request("thread/start", {});
     host = await startExecutionHost(await hostOptions(f));
-    const busy = await f.create(); await busy.adapter.request("initialize", initialize);
-    const running = String(object((await busy.adapter.request("thread/start", {})).thread).id);
-    await busy.adapter.request("turn/start", { threadId: running }); // The fixture never ends this turn.
+    setHandbackTimingForTests({ ...timing, pollMs: 3_600_000 }); // Each holder reads pollMs once, when it starts.
+    const silent = await f.create(); await silent.adapter.request("initialize", initialize);
     const now = Date.now();
-    await writeHandbackFile(dirname(nativeHomeOwnerPath(f.nativeHome)), { version: 1, id: "5f0c2d1e-0000-4000-8000-000000000001", openedAtMs: now, deadlineMs: now + 10_000, openerPid: process.pid }); // Wide enough for a loaded Mac
+    await writeHandbackFile(dirname(nativeHomeOwnerPath(f.nativeHome)), { version: 1, id: "5f0c2d1e-0000-4000-8000-000000000001", openedAtMs: now, deadlineMs: now + 5_000, openerPid: process.pid });
     await eventually(async () => (await f.events("native_handback", since)).some(event => event.outcome === "rolled_back"), "the idle holder starting a private engine again", 40_000);
     const outcomes = (await f.events("native_handback", since)).map(event => event.outcome).sort();
-    assert.deepEqual(outcomes, ["drained", "rolled_back", "vetoed"]);
-    assert.notEqual(idle.adapter.native.shared, true); assert.notEqual(busy.adapter.native.shared, true);
+    assert.deepEqual(outcomes, ["drained", "rolled_back"], "the host refused the home while the other holder kept it");
+    assert.notEqual(idle.adapter.native.shared, true); assert.notEqual(silent.adapter.native.shared, true);
     assert.equal(await privateNativeHolders(f.nativeHome, f.home), 2, "both run private engines under their leases");
-    assert.equal(idle.exits(), 0); assert.equal(busy.exits(), 0);
+    assert.equal(idle.exits(), 0); assert.equal(silent.exits(), 0);
     assert.ok(object((await idle.adapter.request("thread/start", {})).thread).id, "the rolled-back session answers on its new private engine");
     assert.equal((await f.launches()).filter(launch => launch.kind === "stdio").length, 3);
   } finally { await Promise.allSettled([...f.adapters].map(adapter => adapter.stop())); await host?.close(); await f.clean(); setHandbackTimingForTests(); }
+});
+
+test("a busy holder vetoes an open handback and keeps its engine", { timeout: 60000 }, async () => {
+  setHandbackTimingForTests({ checkMs: 60_000, pollMs: 50, idleMs: 0, windowMs: 10_000, joinGraceMs: 200, retryMs: 50, backoffMs: [60_000] });
+  const f = await fallbackFixture(); const since = Date.now() - 1000; configureTelemetry(f.config.stateDirectory, "test");
+  try {
+    const busy = await f.create(); await busy.adapter.request("initialize", initialize);
+    const running = String(object((await busy.adapter.request("thread/start", {})).thread).id);
+    await busy.adapter.request("turn/start", { threadId: running }); // The fixture never ends this turn.
+    const now = Date.now(); const folder = dirname(nativeHomeOwnerPath(f.nativeHome));
+    await writeHandbackFile(folder, { version: 1, id: "5f0c2d1e-0000-4000-8000-000000000002", openedAtMs: now, deadlineMs: now + 10_000, openerPid: process.pid });
+    await eventually(async () => (await f.events("native_handback", since)).some(event => event.outcome === "vetoed"), "the busy holder vetoing", 20_000);
+    assert.equal((await readHandbackFile(folder))?.vetoed, true, "the record says so, which ends the attempt for every holder");
+    assert.deepEqual((await f.events("native_handback", since)).map(event => event.outcome), ["vetoed"]);
+    assert.notEqual(busy.adapter.native.shared, true); assert.equal(busy.exits(), 0);
+  } finally { await Promise.allSettled([...f.adapters].map(adapter => adapter.stop())); await f.clean(); setHandbackTimingForTests(); }
 });
