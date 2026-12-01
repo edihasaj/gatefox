@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.4.2 — 2026-12-01
+
+- A stuck app update is now visible. An install killed partway left `.gateway-installation-lock` behind, and every later update then failed silently: the service's tick answered `idle` and `status` answered `unsafe_installation`. On Studio that lasted from 21:43 to 01:25. A held installation now answers `busy`, the service records `app_update_pending_failed` with a fixed reason, and `gateway health` warns when the lock is more than an hour old and says how to remove it. The lock itself is still never broken automatically, because an installer may hold it without an owner record. The `pgrep` check for an open GateFox now has 30 seconds instead of 2; at load 80 it took up to 2.5 seconds, so about half the ticks failed. See `docs/macos-updates.md`.
+
 ## 2.4.1 — 2026-12-01
 
 - Host-side fixes now reach a Mac without reopening ChatGPT. The service held the execution host on its old code for as long as any app or SSH listener stayed connected, a rule from before 1.6.2, when a host restart still ended the app's session; on Studio and the Work MacBook the host ran six-day-old code. Every app of 1.6.2 or later rejoins a restarted host as the same session, so the quiet host move now waits only for an attached app older than that, or one whose release cannot be read from the release marker it holds open. The rule is part of the service controller, which updates in place, so it takes effect at the next install without a restart. Each live controller update now also removes stale `<file>.<hex>.tmp` leftovers, which until now only a service start did. See `docs/services-releases.md`.
