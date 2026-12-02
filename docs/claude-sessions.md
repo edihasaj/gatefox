@@ -153,6 +153,13 @@ finishes normally, then the session closes instead of remaining parked in replay
   (`session_start_timeout`); the next one is final. A successful start clears the count. CLI failure remains final
   after partial output too. A failed forced-tool choice never retries with a
   changed catalog. See [provider reuse](provider-reuse.md).
+  A start that misses its deadline first records `claude_start_stalled` with the furthest
+  stage it reached (`no_output`, `output_before_tool_server` or `tool_server_connected`),
+  its timings, the Mac's load and fixed stderr labels, never stderr text. On Studio these
+  timeouts came in bursts for one chat at a time, just after its session was interrupted,
+  reaped or reseeded, while running sessions on the same account continued and a manual
+  start of the same CLI, flags and catalog answered in 2 to 7 seconds; the event is there to
+  name the stalled stage next time.
 
 ### Bounded cache rewrites
 
