@@ -21,6 +21,7 @@ import { ClaudeRelay, type RelayContent } from "./claude-relay.js";
 import { echoIdentities, partialDigest, type LedgerState } from "./claude-ledger.js";
 import { providerCommand } from "../provider-tool-runtime.js";
 import { telemetry } from "../telemetry.js";
+import { ClaudeStartProbe } from "./claude-start-probe.js";
 
 export type SessionState = "starting" | "generating" | "interrupting" | "awaiting_outputs" | "turn_done" | "closed";
 export type SessionEnd = "reaped" | "evicted" | "crashed" | "closed";
@@ -186,7 +187,9 @@ export class ClaudeSession {
     await writeFile(mcpPath, JSON.stringify({ mcpServers: servers }), { mode: 0o600 });
     await writeFile(systemPath, this.options.systemPrompt, { mode: 0o600 });
     const command = await providerCommand("claude");
+    const probe = new ClaudeStartProbe();
     const child = this.child = spawn(command, this.options.args(mcpPath, systemPath), { cwd: work, env: this.options.env, stdio: ["pipe", "pipe", "pipe"], detached: true });
+    child.once("spawn", () => probe.spawned());
     this.exit = new Promise(resolve => child.once("close", () => resolve()));
     let failed = false;
     child.on("error", () => { failed = true; for (const done of [...this.controls.values()]) done(false); });
@@ -194,11 +197,17 @@ export class ClaudeSession {
       for (const done of [...this.controls.values()]) done(false);
       if (this.state === "starting") this.relay?.close(); else this.exitedDuringTurn(child);
     });
-    child.stderr.resume(); child.stdin.on("error", () => { /* The exit handler reports it. */ });
-    createInterface({ input: child.stdout, crlfDelay: Infinity }).on("line", line => this.line(line));
+    // Flowing, as before; only the start's stderr is classified, and never recorded as text.
+    child.stderr.on("data", (chunk: Buffer) => probe.stderr(chunk)); child.stdin.on("error", () => { /* The exit handler reports it. */ });
+    createInterface({ input: child.stdout, crlfDelay: Infinity }).on("line", line => { probe.output(); this.line(line); });
     const deadline = Date.now() + sessionLimits.startMs;
-    if (!(await this.control("initialize", { hooks: null }, sessionLimits.startMs))) throw new SessionStartFailure(failed || !this.running ? "spawn_failed" : "initialize_timeout");
-    if (this.relay && !(await this.relay.waitReady(Math.max(0, deadline - Date.now())))) throw new SessionStartFailure("spawn_failed");
+    const toolServer = () => !this.relay ? "none" as const : this.relay.connected ? "connected" as const : "waiting" as const;
+    if (!(await this.control("initialize", { hooks: null }, sessionLimits.startMs))) {
+      const reason = failed || !this.running ? "spawn_failed" : "initialize_timeout";
+      probe.report(reason, toolServer(), !this.running); throw new SessionStartFailure(reason);
+    }
+    if (this.relay && !(await this.relay.waitReady(Math.max(0, deadline - Date.now())))) { probe.report("tool_server_timeout", toolServer(), !this.running); throw new SessionStartFailure("spawn_failed"); }
+    probe.finish();
   }
 
   /** Waits up to `ms` for an interrupted turn to finish; true when the session is idle. */
