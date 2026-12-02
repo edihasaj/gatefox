@@ -42,6 +42,19 @@ gets the engine's own effort, as natively
 ([native chats keep their model](app-server.md#native-chats-keep-their-model)).
 The change applies to the next adapter connection after an update.
 
+ChatGPT 26.1120 builds a side chat from the parent's collaboration-mode model, when it has
+one, and from the whole configuration it read through `config/read`. Through the adapter that
+read carries the gateway default model (for example `claude-primary/claude-opus-5-5`), so a
+native GPT chat's side chat arrived naming a gateway alias in `config.model` only, and the
+adapter refused it as a switch between native and gateway providers. A fork whose only model
+is a copied `config.model` of the other kind than its parent is now treated as carrying a
+default, not a choice: the adapter removes that one key and forwards the rest unchanged. A
+native parent's side chat then runs the engine's configured default, as it does without the
+gateway, and a gateway parent's side chat keeps the parent's gateway model. A fork that names
+the other kind as its typed `model` or collaboration-mode model is still refused, and a copied
+default of the parent's own kind is forwarded unchanged. Each removal is recorded as
+`fork_default_model_dropped` with the parent's kind only.
+
 On a gateway chat, a composer prediction fork runs real inference on that chat's
 provider, so it counts as that provider's usage. In 0.4.0 these forks always failed
 and ran nothing.
