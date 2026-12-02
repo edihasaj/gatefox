@@ -59,6 +59,7 @@ export class ClaudeRelay {
   }
 
   /** Resolves true once the MCP child has presented the key. */
+  get connected(): boolean { return this.greeted; }
   waitReady(timeoutMs: number): Promise<boolean> {
     if (this.greeted || this.closed) return Promise.resolve(this.greeted && !this.closed);
     return new Promise(resolve => {

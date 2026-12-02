@@ -274,7 +274,9 @@ that restore when the request names a model or a provider, or carries a
 default model. The adapter therefore forwards such a resume unchanged. A native
 fork never takes its parent's model: it runs the model it names or the configured
 default, so a fork that names no model, such as a side chat, is forwarded unchanged
-as well.
+as well. One exception: a side chat that names a gateway alias only in the `config.model`
+it copied from the configuration read loses that one key, so it runs the configured native
+default instead of being refused ([processes and prediction forks](app-server-forks.md)).
 
 The adapter adds nothing to a native chat's request. `thread/resume`, `thread/fork`,
 `turn/start` and the settings updates reach the SDK exactly as the desktop sent them:

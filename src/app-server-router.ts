@@ -382,6 +382,24 @@ export class AppServerRouter {
     }
   }
   /**
+   * ChatGPT 26.1120 builds a side chat from the parent's collaboration mode and from its whole configuration read,
+   * and that read carries the default model this adapter's `config/read` answers. When nothing but that copied
+   * `config.model` names a model, and it is the other kind than the parent, it is a default, not a selection:
+   * dropping it lets the fork start as it would natively (a native parent runs the engine's configured default, a
+   * gateway parent keeps its own model) instead of refusing the side chat. A typed or collaboration-mode model is
+   * the caller's choice and is still checked unchanged.
+   */
+  private forkWithoutForeignDefault(route: ThreadRoute, params: ObjectValue): ObjectValue {
+    const config = object(params.config);
+    const selected = object(object(params.collaborationMode).settings).model;
+    if ((selected !== undefined && selected !== null) || (params.model !== undefined && params.model !== null) || typeof config.model !== "string") return params;
+    const model = this.currentAlias(config.model);
+    if ((route.kind === "gateway") === this.aliases.has(model) || this.allowsSavedNativeChild(route, model)) return params;
+    const { model: _copiedDefault, ...rest } = config;
+    telemetry("fork_default_model_dropped", { parent: route.kind });
+    return { ...params, config: rest };
+  }
+  /**
    * Gateway defaults are saved privately; every other edit is the caller's own native
    * configuration and reaches the native engine as it was sent. A batch that carries both
    * validates the private part first, forwards the native part, and saves only once that
@@ -476,7 +494,9 @@ export class AppServerRouter {
     return { effort: fitted.effort, ...(recovered.summary ? { summary: recovered.summary } : {}) };
   }
   /** Provider-specific rewriting for a chat some SDK knows; the SDK still validates the result. */
-  private async routedRequest(method: string, params: ObjectValue, threadRoute: ThreadRoute, drops: TierDrop[]): Promise<ObjectValue> {
+  private async routedRequest(method: string, sent: ObjectValue, threadRoute: ThreadRoute, drops: TierDrop[]): Promise<ObjectValue> {
+    // A side chat's copied configuration default is not a model change; only a fork can carry one.
+    const params = method === "thread/fork" ? this.forkWithoutForeignDefault(threadRoute, sent) : sent;
     let forwarded = params;
     if (typeof params.threadId !== "string") return forwarded;
     const active = this.activeTurns.get(params.threadId);
