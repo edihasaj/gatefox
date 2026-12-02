@@ -1,2 +1,2 @@
 // Generated from CLI adapter sources by scripts/sync-provider-tool-contract.mjs.
-export const providerToolContract = "gateway-provider-clis-v1-83573aa62fad705350540827a6e4eccaa039299271af43e74bb4bcb24eaaa337";
+export const providerToolContract = "gateway-provider-clis-v1-f91061e01b174e4438a5e9da5dd79e751efd6b7c0758a73c716253b763eabe46";

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.4.3 — 2026-12-02
+
+- Side chats open again from native GPT chats. ChatGPT 26.1120 builds a side chat from the configuration it read through the adapter, and that read carries the gateway default model, so the side chat named `claude-primary/claude-opus-5-5` in `config.model` and the adapter refused it with "cannot change a loaded chat between native and gateway providers". A fork whose only model is such a copied default of the other kind now loses that one key: a native parent's side chat runs the configured native default, as without the gateway, and a gateway parent's side chat keeps the parent's model. A typed or collaboration-mode model of the other kind is still refused. Recorded as `fork_default_model_dropped`. See `docs/app-server-forks.md`. Thanks to Edi for reporting it.
+- A Claude CLI that misses its 60-second start now says where it stalled. Before the `initialize_timeout` fallback, the gateway records `claude_start_stalled` with the stage reached (`no_output`, `output_before_tool_server` or `tool_server_connected`), its timings, the Mac's load and fixed stderr labels such as `lock` or `network`, never stderr text. These timeouts came after a laptop disconnected from Studio and could not be reproduced by hand. See `docs/claude-sessions.md`.
+
 ## 2.4.2 — 2026-12-01
 
 - A stuck app update is now visible. An install killed partway left `.gateway-installation-lock` behind, and every later update then failed silently: the service's tick answered `idle` and `status` answered `unsafe_installation`. On Studio that lasted from 21:43 to 01:25. A held installation now answers `busy`, the service records `app_update_pending_failed` with a fixed reason, and `gateway health` warns when the lock is more than an hour old and says how to remove it. The lock itself is still never broken automatically, because an installer may hold it without an owner record. The `pgrep` check for an open GateFox now has 30 seconds instead of 2; at load 80 it took up to 2.5 seconds, so about half the ticks failed. See `docs/macos-updates.md`.
