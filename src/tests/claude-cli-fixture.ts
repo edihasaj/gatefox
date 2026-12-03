@@ -7,7 +7,8 @@ export interface FixtureReply {
   /** A thinking block streamed before the text. */
   thinking?: string;
   text?: string;
-  calls?: Array<{ tool: string; input: Record<string, unknown> }>;
+  /** `raw` emits `tool` verbatim instead of the registered `mcp__gateway__…` name, as a model that spells a caller alias. */
+  calls?: Array<{ tool: string; input: Record<string, unknown>; raw?: boolean }>;
   /** Rejects one unknown private tool inside this native turn, then selects the next reply. */
   nativeToolError?: boolean;
   /** Calls to these tools are unregistered: the CLI answers each with its own error, in block order, and runs the rest. */
@@ -213,7 +214,8 @@ async function fixtureMain(): Promise<void> {
     if (reply.thinking) thinking(reply.thinking);
     if (reply.text) text(reply.text);
     if (reply.foreign) { event({ type: "content_block_start", index, content_block: { type: "tool_use", id: "toolu_foreign", name: reply.foreign, input: {} } }); return; }
-    const calls = ((reply.calls || []) as Json[]).map((entry, n) => ({ id: `toolu_${process.pid}_${counter}_${n}`, tool: entry.tool as string, name: `mcp__gateway__${names.get(entry.tool) ?? entry.tool}`, input: entry.input }));
+    const calls = ((reply.calls || []) as Json[]).map((entry, n) => ({ id: `toolu_${process.pid}_${counter}_${n}`, tool: entry.tool as string,
+      name: entry.raw ? entry.tool as string : `mcp__gateway__${names.get(entry.tool) ?? entry.tool}`, input: entry.input }));
     waitingTools = calls.length > 0;
     for (const [n, entry] of calls.entries()) {
       if (n === 1 && reply.between) text(reply.between);

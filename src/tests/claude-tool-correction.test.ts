@@ -59,13 +59,28 @@ test("two corrections are bounded and cannot reuse a rejected call ID", () => {
   assert.throws(() => message(reused, ["mcp__gateway__read"]), unavailable);
 });
 
-test("outside a live session, mixed calls, native tools, aliases and malformed identities stay final", () => {
+test("outside a live session, mixed calls, native tools, foreign names and malformed identities stay final", () => {
   for (const names of [["mcp__gateway__missing", "mcp__gateway__read"], ["mcp__gateway__read", "mcp__gateway__missing"]])
     assert.throws(() => message(stream(), names), unavailable);
-  for (const name of ["Bash", "Read", "ToolSearch", "read", "functions.read", "mcp__foreign__read", "mcp__gateway__bad.name"])
+  for (const name of ["Bash", "Read", "ToolSearch", "edit", "functions.edit", "mcp__foreign__read", "mcp__gateway__bad.name"])
     assert.throws(() => message(stream(), [name]), (error: unknown) => error instanceof ProviderError && error.code === "invalid_tool_call");
   const parser = stream(); parser.accept(frame({ type: "message_start", message: { id: "m", usage } }));
   assert.throws(() => parser.accept(frame({ type: "content_block_start", index: 0, content_block: { type: "tool_use", name: "mcp__gateway__missing" } })), unavailable);
+});
+
+test("a live declared caller alias waits for the CLI's native rejection instead of failing", () => {
+  for (const alias of ["read", "functions.read"]) {
+    const parser = stream();
+    assert.equal(parser.correctsAlias(alias), true);
+    const bad = message(parser, [alias]);
+    assert.equal(bad.end, undefined); assert.deepEqual(bad.events, []);
+    parser.accept(errorResult());
+    const good = message(parser, ["mcp__gateway__read"], "next");
+    if (good.end?.kind !== "tool_use") assert.fail();
+    assert.deepEqual(good.end.calls.map(call => call.function.name), ["read"]);
+  }
+  const oneShot = new ClaudeMessageStream({ tools, summaryVisible: true, allowToolCorrection: true });
+  assert.equal(oneShot.correctsAlias("read"), false, "a one-shot run still translates exact aliases directly");
 });
 
 test("native refusals and cancellation still win during correction; waiting is bounded", async () => {

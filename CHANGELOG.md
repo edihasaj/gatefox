@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.4.4 — 2026-12-03
+
+- Claude models no longer stop a turn with "Claude returned an undeclared tool call (unknown_tool)" when they spell a declared tool by its caller alias, such as `exec_command` or `functions.exec_command` instead of the registered `mcp__gateway__exec_command`. Telemetry showed every such `declared_caller_alias` rejection on a live session failing the request, while every invented `mcp__gateway__…` name was already corrected. A live session now corrects the alias the same way: the Claude CLI answers the call with its own tool error, the call never reaches the client, and the model picks the registered name in the same turn. Only exact, lowercase-initial aliases of a declared tool qualify; Claude CLI built-in spellings such as `Bash` or `Read`, foreign names and undeclared names still end the session before the CLI could run them. See `docs/responses-guide-tools.md`.
+
 ## 2.4.3 — 2026-12-02
 
 - Side chats open again from native GPT chats. ChatGPT 26.1120 builds a side chat from the configuration it read through the adapter, and that read carries the gateway default model, so the side chat named `claude-primary/claude-opus-5-5` in `config.model` and the adapter refused it with "cannot change a loaded chat between native and gateway providers". A fork whose only model is such a copied default of the other kind now loses that one key: a native parent's side chat runs the configured native default, as without the gateway, and a gateway parent's side chat keeps the parent's model. A typed or collaboration-mode model of the other kind is still refused. Recorded as `fork_default_model_dropped`. See `docs/app-server-forks.md`. Thanks to Edi for reporting it.
@@ -632,7 +636,6 @@
   restart and paused as `failing`, so the phone could not reach that Mac. Its
   remote-control transport, state migrations and `auth.json` format are unchanged from
   the admitted 0.166.0-alpha.6. Native sharing on the host still waits for its own check.
-
 
 ## 1.7.6 — 2026-11-08
 
@@ -1293,9 +1296,7 @@
 
 - Claude replay now preserves public reasoning-summary identity instead of presenting summaries as ordinary assistant speech. The session ledger retains genuine string assistant messages, and adopted sessions safely reseed once. Saved chats and public history stay intact. Thanks to Edi Hasaj for reporting the replay failure.
 
-
 - Claude request rejections now stop retrying and preserve a safe, specific explanation when Claude refuses a chat under its private-reasoning protection policy. Caller history and model choices remain unchanged. Thanks to Edi Hasaj for reporting the failed chat.
-
 
 - Subscription accounts can designate a default for bare subagent model names. Account-qualified aliases keep their own routing, and automatic review uses the same designated Codex account. Adding a second account no longer makes these names ambiguous when a default is configured.
 

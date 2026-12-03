@@ -39,7 +39,8 @@ message. Tool names and arguments remain private. A deliberately blocked tool
 name closes its live CLI without treating that controlled stop as a process
 crash; the failed response is still final and never replays itself.
 `claude_tool_correction` records fixed outcomes and attempt counts for native CLI
-correction of an unavailable private gateway tool. `native_rejected` confirms the
+correction of an unavailable private gateway tool or a live caller alias
+(`claude_tool_rejected` reason `declared_caller_alias`). `native_rejected` confirms the
 CLI's error feedback, and `recovered` identifies a later declared tool or completion.
 `withheld` marks a live mixed batch whose declared calls were forwarded while its
 unavailable calls waited for the CLI's own error in the next request. Missing proof,
