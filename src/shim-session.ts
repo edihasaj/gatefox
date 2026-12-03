@@ -3,7 +3,7 @@ import type { GatewayConfig } from "./config.js";
 import { AppServerRouter, AppServerRoutingError, inheritsParentSettings } from "./app-server-router.js";
 import { AppServerBackends } from "./app-server-backends.js";
 import { DesktopCatalog } from "./desktop-catalog.js";
-import { AppServerExitedError, isId, jsonLines, object, type Message } from "./app-server-connection.js";
+import { AppServerExitedError, EngineUnavailableError, isId, jsonLines, object, type Message } from "./app-server-connection.js";
 import { NativeControl, NativeControlTimeoutError, NativeRelayOfflineError } from "./native-control.js";
 import { readNativePickerPreferences } from "./native-picker-preferences.js";
 import { TurnTelemetry, errorClass } from "./turn-telemetry.js";
@@ -25,6 +25,8 @@ export function operationalStartFailure(error: unknown): boolean {
   // Matched at the emitting type, with the exact shared message as a fallback for a re-wrapped error; any
   // other text naming a cancellation stays reportable.
   if (error instanceof SharedDiscoveryCancelledError) return true;
+  // An engine socket that is missing, refused or reset is a restarting engine, whatever text the connection used.
+  if (error instanceof EngineUnavailableError) return true;
   const message = error instanceof Error ? error.message : "";
   return message === "Shared executor discovery was cancelled"
     || /unavailable|ownership|quiescing|startup settings differ|retry after|is closing|ENOENT|ECONNREFUSED|ECONNRESET/i.test(message);

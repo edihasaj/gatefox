@@ -1,7 +1,7 @@
 import { isAbsolute } from "node:path";
 import { connect } from "node:net";
 import WebSocket, { type RawData } from "ws";
-import { AppServerExitedError, isId, object, type Id, type Message } from "./app-server-connection.js";
+import { AppServerExitedError, EngineUnavailableError, clientDeparted, isId, object, type Id, type Message } from "./app-server-connection.js";
 import { telemetry } from "./telemetry.js";
 import { reportException } from "./error-report.js";
 
@@ -56,7 +56,7 @@ export class SocketAppServerConnection {
       catch { this.fail("Codex app-server socket send failed"); }
     });
     this.socket.on("message", (data, binary) => this.receive(data, binary));
-    this.socket.on("error", () => this.fail("Codex app-server socket failed"));
+    this.socket.on("error", error => this.fail("Codex app-server socket failed", EngineUnavailableError.fromSocketError(error)));
     this.socket.once("close", code => this.finish(code));
   }
   /** Natural close may precede forwarding of already-received terminal events. */
@@ -118,8 +118,9 @@ export class SocketAppServerConnection {
       this.incomingCount++; this.incomingBytes += buffer.length;
       this.dispatch = this.dispatch.then(async () => { if (!this.stopping && (!this.closed || this.options.drainOnClose)) await this.onMessage(message); })
         .catch(error => {
-          // A callback failure does not establish that the shared transport or engine failed.
-          reportException(error, "engine_message");
+          // A callback failure does not establish that the shared transport or engine failed, and a client that left
+          // before the message reached it is not a failure at all.
+          if (!clientDeparted(error)) reportException(error, "engine_message");
           const method = message.method as string;
           telemetry("engine_message_failed", { transport: "socket", ...(method.length <= 64 && /^[A-Za-z]+(\/[A-Za-z]+)*$/.test(method) ? { method } : {}) });
           if (isId(message.id)) {
@@ -146,11 +147,13 @@ export class SocketAppServerConnection {
     this.requests.clear(); this.queued.length = 0; this.queuedBytes = 0;
   }
 
-  private fail(message: string): void {
+  /** `unavailable` is an engine that is not listening or went away: it ends the connection like a fault but is not reported. */
+  private fail(message: string, unavailable?: EngineUnavailableError): void {
     if (this.closed || this.stopping) return;
     this.failed = true;
-    const error = new AppServerExitedError(message);
-    this.report(error);
+    const error = unavailable ?? new AppServerExitedError(message);
+    if (unavailable) telemetry("engine_socket_unavailable", { errno: unavailable.errno });
+    else this.report(error);
     this.rejectOutstanding(error);
     this.stop();
   }

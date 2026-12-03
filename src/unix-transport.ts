@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { Readable } from "node:stream";
 import { once } from "node:events";
 import { WebSocketServer, WebSocket } from "ws";
-import type { Message } from "./app-server-connection.js";
+import { ClientDisconnectedError, type Message } from "./app-server-connection.js";
 import { writePrivateJson } from "./config.js";
 import { withPrivateFileLock } from "./private-file-lock.js";
 import { releasePattern, releaseState } from "./self-update.js";
@@ -116,7 +116,7 @@ export async function serveUnix(path: string, signal: AbortSignal,
       // It gives shimSession the same first-message contract without corrupting the native handshake.
       if (clientDevice) input.push(Buffer.from(JSON.stringify({ method: "gateway/client", params: { device: clientDevice } }) + "\n"));
       const emit = (message: Message) => new Promise<void>((resolve, reject) => {
-        if (ws.readyState !== WebSocket.OPEN) { reject(new Error("Unix client disconnected")); return; }
+        if (ws.readyState !== WebSocket.OPEN) { reject(new ClientDisconnectedError()); return; }
         if (ws.bufferedAmount > 16 * 1024 * 1024) { cause ??= "output_limit"; ws.close(1009, "Client output queue exceeded"); reject(new Error("Unix client output queue exceeded")); return; }
         ws.send(JSON.stringify(message), error => error ? reject(error) : resolve());
       });
