@@ -7,7 +7,8 @@ import { join } from "node:path";
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 import WebSocket, { WebSocketServer } from "ws";
-import { AppServerExitedError, type Message } from "../app-server-connection.js";
+import { AppServerExitedError, ClientDisconnectedError, EngineUnavailableError, clientDeparted, type Message } from "../app-server-connection.js";
+import { operationalStartFailure } from "../shim-session.js";
 import { SocketAppServerConnection } from "../socket-app-server-connection.js";
 import { startErrorReports } from "../error-report.js";
 import { rpcRejection } from "../rpc-rejection.js";
@@ -138,4 +139,48 @@ test("the lost-connection texts keep their engine_closed classification", () => 
     assert.equal(rpcRejection("turn/start", new AppServerExitedError(message)), "engine_closed", message);
   }
   assert.equal(rpcRejection("turn/start", new Error("Codex app-server request timed out")), "engine_timeout");
+});
+
+// HARNESS-GATEWAY-S, -P and -14: a restarting engine whose socket is missing or refuses the connection was reported as
+// "Codex app-server socket failed", once by the connection and again by the adapter start, because the socket error's
+// code was discarded before the start's operational filter could see it.
+test("an engine socket that is missing fails each request as an unavailable engine and reports nothing", { skip: process.platform === "win32", timeout: 30000 }, async () => {
+  const sink = await collector();
+  const folder = await shortFolder("gw-wsm-");
+  const connection = new SocketAppServerConnection(join(folder.directory, "missing.sock"), async () => {});
+  try {
+    const error = await connection.request("initialize", {}, 20000).then(() => undefined, (failure: unknown) => failure);
+    assert.ok(error instanceof EngineUnavailableError, String(error));
+    assert.equal((error as EngineUnavailableError).errno, "ENOENT");
+    assert.equal((error as Error).message, "Codex app-server socket failed", "clients see the same text");
+    assert.equal(rpcRejection("turn/start", error), "engine_closed");
+    assert.equal(operationalStartFailure(error), true, "an adapter start does not report it either");
+    await connection.exited; await sink.settle();
+    assert.deepEqual(sink.reports, []);
+  } finally { connection.stop(); await connection.exited; await folder.remove(); await sink.close(); }
+});
+
+test("other socket errors stay reportable and are not mistaken for an unavailable engine", () => {
+  assert.equal(EngineUnavailableError.fromSocketError(Object.assign(new Error("x"), { code: "ECONNREFUSED" }))?.errno, "ECONNREFUSED");
+  assert.equal(EngineUnavailableError.fromSocketError(Object.assign(new Error("x"), { code: "EACCES" })), undefined);
+  assert.equal(EngineUnavailableError.fromSocketError(new Error("Invalid WebSocket frame")), undefined);
+  assert.equal(operationalStartFailure(new AppServerExitedError("Codex app-server socket failed")), false);
+});
+
+// HARNESS-GATEWAY-M and -N: forwarding an engine notification to a desktop client that had already closed its socket or
+// pipe reported "Unix client disconnected" and "write EPIPE" as engine_message exceptions.
+test("a client that left before a message reached it is not reported; any other forwarding failure is", { skip: process.platform === "win32", timeout: 30000 }, async () => {
+  const sink = await collector();
+  const failures = [new ClientDisconnectedError(), Object.assign(new Error("write EPIPE"), { code: "EPIPE" }), new Error("forwarding broke")];
+  const f = await engine(peer => { if (peer.message.method === "notify") for (let index = 0; index < failures.length; index++) peer.socket.send(JSON.stringify({ method: "note", params: { index } })); });
+  let handled = 0;
+  const connection = new SocketAppServerConnection(f.path, async message => { handled++; throw failures[(message.params as { index: number }).index]; });
+  try {
+    connection.send({ method: "notify" });
+    await until(() => handled === failures.length);
+    await sink.settle();
+    assert.deepEqual(sink.reports.map(report => [report.where, report.value]), [["engine_message", "forwarding broke"]]);
+    assert.equal(clientDeparted(Object.assign(new Error("x"), { code: "ERR_STREAM_DESTROYED" })), true);
+    assert.equal(clientDeparted(new Error("Unix client disconnected")), false, "only the typed error or a broken-pipe code counts");
+  } finally { connection.stop(); await connection.exited; await f.close(); await sink.close(); }
 });

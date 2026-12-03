@@ -856,7 +856,7 @@ export class AppServerBackends {
     return { descriptor: { revision: sharedRevision, args, settings, catalog: combined, aliases: snapshot.models.map(model => String(model.slug)), ...sdk }, compaction: { models: combined.models, settings, args } };
   }
   private async gateway(): Promise<Engine> {
-    if (this.closing) throw new Error("Codex desktop connection is closing");
+    if (this.closing) throw Object.assign(new Error("Codex desktop connection is closing"), { code: -32001 });
     if (!this.catalog.current().models.length) await this.catalog.refresh(true);
     // Capture the request's catalog before awaiting the runtime. A concurrent start may refresh its own catalog while the
     // first lookup waits, but it must not change the first generation's observed model rows.
@@ -890,7 +890,7 @@ export class AppServerBackends {
     const ready = this.engines.find(engine => engine.revision === revision && !engine.connection.closed);
     if (ready) { ready.requests++; return ready; }
     const operation = this.creating.then(async () => {
-      if (this.closing) throw new Error("Codex desktop connection is closing");
+      if (this.closing) throw Object.assign(new Error("Codex desktop connection is closing"), { code: -32001 });
       const existing = this.engines.find(engine => engine.revision === revision && !engine.connection.closed);
       if (existing) { existing.requests++; return existing; }
       // This connection is about to spawn the SDK itself, so the bytes are verified now rather than remembered.
@@ -914,7 +914,7 @@ export class AppServerBackends {
       const overrides = { model: snapshot.models[0].slug, ...executorOverrides(provider, this.overrides), model_catalog_json: path,
         "features.step_model_switching": true, ...(priority ? { "features.fast_mode": true } : {}) };
       const args = trimmedGatewayFeatures("spawn", stats => trimGatewayFeatureArgs([...gatewayFeatureArgs(forwarded, priority), ...Object.entries(overrides).filter(([, value]) => value !== undefined).flatMap(([key, value]) => ["-c", `${key}=${JSON.stringify(value)}`])], stats));
-      if (this.closing) throw new Error("Codex desktop connection is closing");
+      if (this.closing) throw Object.assign(new Error("Codex desktop connection is closing"), { code: -32001 });
       const engine: Engine = { connection: undefined!, revision, aliases: new Set(snapshot.models.map(model => String(model.slug))), threads: new Set(), active: new Map(), requests: 1, provider };
       engine.connection = new AppServerConnection(runtime?.executable || this.executable, args, message => this.forward(engine.connection, message), connection => {
         this.reportEngineExit(connection, engine.active.size);
