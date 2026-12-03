@@ -28,10 +28,31 @@ export function validCustomFunctionEnvelope(identity: ResponseToolIdentity, argu
   } catch { return false; }
 }
 
-function wireName(identity: ResponseToolIdentity, prefix: "grok" | "or"): string {
+function hashedWireName(identity: ResponseToolIdentity, prefix: "grok" | "or"): string {
   // A full SHA-256 base64url digest has only ASCII identifier characters and is
   // stable independently of catalog order, while staying below the providers' 64-character cap.
   return `${prefix}_${createHash("sha256").update(identityKey(identity)).digest("base64url")}`;
+}
+
+/**
+ * Models copy readable names reliably and opaque hashes poorly: Claude-style clients on DeepSeek
+ * answered `Bash` instead of `or_<hash>` in 7.9% of requests. Ordinary names therefore travel as
+ * themselves, namespaced ones with a length prefix (`n5_files_read`) so separators stay unambiguous.
+ * Reserved shapes (`n<digits>_`, the hash prefix), unsafe or long names use the stable hash.
+ */
+function readableWireName(identity: ResponseToolIdentity, prefix: "grok" | "or"): string | undefined {
+  const ordinary = (name: string) => /^[A-Za-z][A-Za-z0-9_-]*$/.test(name);
+  const namespace = identity.namespace && identity.namespace !== "functions" ? identity.namespace : undefined;
+  if (!ordinary(identity.name) || namespace !== undefined && !ordinary(namespace)) return;
+  const name = namespace ? `n${namespace.length}_${namespace}_${identity.name}` : identity.name;
+  if (name.length > 64 || !namespace && (/^n\d+_/.test(name) || name.startsWith(`${prefix}_`))) return;
+  return name;
+}
+
+/** One readable name per identity; names two identities share (a function and a custom tool) fall back to hashes. */
+function wireName(identity: ResponseToolIdentity, prefix: "grok" | "or", shared: ReadonlySet<string>): string {
+  const readable = readableWireName(identity, prefix);
+  return readable && !shared.has(readable) ? readable : hashedWireName(identity, prefix);
 }
 
 function strictFlags(tools: ResponsesTool[]): Map<string, StrictFlag> {
@@ -55,7 +76,7 @@ function strictFlags(tools: ResponsesTool[]): Map<string, StrictFlag> {
   return result;
 }
 
-function replayBinding(bindings: Map<string, Binding>, item: Item, type: ResponseToolIdentity["type"], prefix: "grok" | "or"): Binding {
+function replayBinding(bindings: Map<string, Binding>, item: Item, type: ResponseToolIdentity["type"], prefix: "grok" | "or", taken: ReadonlySet<string>): Binding {
   if (typeof item.name !== "string" || !item.name) throw invalidRequest();
   const rawNamespace = item.namespace;
   if (rawNamespace !== undefined && typeof rawNamespace !== "string") throw invalidRequest();
@@ -64,13 +85,14 @@ function replayBinding(bindings: Map<string, Binding>, item: Item, type: Respons
   // History may contain a tool the caller removed or changed since its previous
   // turn. It still has to reach the provider under the identity it had when issued; only
   // fresh provider calls are limited to the active catalog below.
-  return bindings.get(identityKey(identity)) || { identity, wireName: wireName(identity, prefix), alias: namespace ? `${namespace}.${identity.name}` : identity.name, strict: { present: false } };
+  // An undeclared historical tool never borrows a declared tool's readable name.
+  return bindings.get(identityKey(identity)) || { identity, wireName: wireName(identity, prefix, taken), alias: namespace ? `${namespace}.${identity.name}` : identity.name, strict: { present: false } };
 }
 
-function replayItem(item: Item, bindings: Map<string, Binding>, prefix: "grok" | "or"): Item | undefined {
+function replayItem(item: Item, bindings: Map<string, Binding>, prefix: "grok" | "or", taken: ReadonlySet<string>): Item | undefined {
   if (item.type === "additional_tools") return;
   if (item.type === "function_call" || item.type === "custom_tool_call") {
-    const binding = replayBinding(bindings, item, item.type === "custom_tool_call" ? "custom" : "function", prefix);
+    const binding = replayBinding(bindings, item, item.type === "custom_tool_call" ? "custom" : "function", prefix, taken);
     const { namespace: _namespace, name: _name, input, arguments: arguments_, ...rest } = item;
     if (item.type === "custom_tool_call") {
       if (typeof input !== "string") throw invalidRequest();
@@ -96,9 +118,15 @@ export function responsesFunctionTools(body: ResponsesRequest, prefix: "grok" | 
   const identities = new Map<string, Binding>();
   const aliases = new Map<string, Binding>();
   const definitions = normalizeResponsesTools(declared);
+  const owners = new Map<string, Set<string>>();
+  for (const definition of definitions) {
+    const readable = readableWireName(definition.function.responseTool!, prefix);
+    if (readable) owners.set(readable, (owners.get(readable) ?? new Set()).add(identityKey(definition.function.responseTool!)));
+  }
+  const shared = new Set([...owners].filter(([, keys]) => keys.size > 1).map(([name]) => name));
   const wireTools = definitions.map(definition => {
     const identity = definition.function.responseTool!;
-    const binding: Binding = { identity, wireName: wireName(identity, prefix), alias: definition.function.name, strict: strict.get(identityKey(identity)) || { present: false } };
+    const binding: Binding = { identity, wireName: wireName(identity, prefix, shared), alias: definition.function.name, strict: strict.get(identityKey(identity)) || { present: false } };
     const collision = bindings.get(binding.wireName);
     if (collision && identityKey(collision.identity) !== identityKey(identity)) throw invalidRequest();
     bindings.set(binding.wireName, binding); identities.set(identityKey(identity), binding); aliases.set(binding.alias, binding);
@@ -107,8 +135,8 @@ export function responsesFunctionTools(body: ResponsesRequest, prefix: "grok" | 
     // responseTool metadata with the provider's function wire definition.
     const { responseTool: _responseTool, name: _alias, ...wireDefinition } = definition.function;
     const description = typeof wireDefinition.description === "string" ? wireDefinition.description : "";
-    // The hash is a transport identifier, not a useful name to a model. Keep
-    // the caller-visible alias in the prompt so existing instructions such as
+    // A namespaced or hashed wire name is a transport identifier. Keep the
+    // caller-visible alias in the prompt so existing instructions such as
     // `functions.exec_command` retain their meaning after flattening.
     return { type: "function" as const, name: binding.wireName, ...wireDefinition,
       description: `Caller tool identity: ${binding.alias}${description ? `\n${description}` : ""}`,
@@ -121,9 +149,10 @@ export function responsesFunctionTools(body: ResponsesRequest, prefix: "grok" | 
     if (!binding) throw invalidRequest();
     toolChoice = { type: "function", name: binding.wireName };
   } else if (normalizedChoice !== undefined) toolChoice = normalizedChoice;
+  const taken = new Set([...bindings.keys(), ...shared]);
   const input = Array.isArray(body.input) ? body.input.flatMap(source => {
     const item = record(source); if (!item) return [source];
-    const transformed = replayItem(item, identities, prefix);
+    const transformed = replayItem(item, identities, prefix, taken);
     return transformed === undefined ? [] : [transformed];
   }) as ResponsesRequest["input"] : body.input;
   const bridged: ResponsesRequest = { ...body, tools: wireTools, ...(input !== body.input ? { input } : {}), ...(toolChoice !== body.tool_choice ? { tool_choice: toolChoice } : {}) };
