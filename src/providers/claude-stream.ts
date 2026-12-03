@@ -6,7 +6,7 @@ import { claudeFailure, claudeRateLimit } from "./claude-errors.js";
 import { claudeAuthenticationFailure } from "./claude-auth.js";
 import { claudeContextFailure } from "./context-errors.js";
 import { claudeUsageEvent, type ClaudeLimit } from "./claude-usage.js";
-import { claudeToolNameCategory } from "./claude-tool-rejection.js";
+import { claudeCorrectableName, claudeToolNameCategory } from "./claude-tool-rejection.js";
 import { claudeNativeToolName } from "./claude-tool-names.js";
 import { telemetry } from "../telemetry.js";
 import { ClaudeToolCorrection } from "./claude-tool-correction.js";
@@ -95,6 +95,7 @@ export class ClaudeMessageStream {
   private measured?: Partial<ClaudeTokens>;
   private resultTextStart = 0;
   private readonly nativeMcpOnly: boolean;
+  private readonly correctionEnabled: boolean;
   private readonly nativeNames: Set<string>;
   private readonly threadKey?: string;
   private rejectionReported = false;
@@ -121,10 +122,16 @@ export class ClaudeMessageStream {
   }) {
     this.tools = tools; this.summaryVisible = summaryVisible; this.endTurn = endTurn; this.bindings = claudeToolBindings(tools, true);
     this.nativeMcpOnly = nativeMcpOnly; this.forwardCut = !nativeMcpOnly; this.nativeNames = new Set(tools.map(claudeNativeToolName)); this.threadKey = threadKey;
-    this.correction = new ClaudeToolCorrection(allowToolCorrection, this.nativeNames, threadKey);
+    // A live CLI rejects a caller alias natively; a one-shot run still translates exact aliases directly.
+    const bindings = this.bindings;
+    this.correctionEnabled = allowToolCorrection;
+    this.correction = new ClaudeToolCorrection(allowToolCorrection, this.nativeNames, threadKey,
+      name => claudeCorrectableName(name, bindings, nativeMcpOnly));
   }
   /** Text streamed so far, for the final result's consistency check. */
   get text(): string { return this.raw; }
+  /** A caller alias the live CLI will reject natively, so the session must not end before it can. */
+  correctsAlias(name: string): boolean { return this.correctionEnabled && this.nativeMcpOnly && claudeCorrectableName(name, this.bindings, true); }
 
   /** Measured input counts remain usable for safety checks even when parsing later fails. */
   get observedTokens(): Partial<ClaudeTokens> | undefined { return this.correction.total(this.measured); }

@@ -405,7 +405,9 @@ export class ClaudeSession {
     const uses = [...(event?.type === "content_block_start" && event.content_block ? [event.content_block] : []), ...(Array.isArray(content) ? content as Block[] : [])].filter(block => block?.type === "tool_use");
     if (uses.length) this.messageTool = true;
     // Backstop to --tools "": any other tool ends the session as soon as it is read, before the CLI could run it, however slowly the caller reads.
-    const foreign = uses.find(block => typeof block.name !== "string" || !block.name.startsWith("mcp__gateway__"));
+    // The one exception is a lowercase alias of a declared caller tool on a correcting turn; the CLI rejects it natively.
+    const foreign = uses.find(block => typeof block.name !== "string" || !block.name.startsWith("mcp__gateway__") &&
+      this.attached?.turn.stream.correctsAlias?.(block.name) !== true);
     if (foreign) {
       const error = foreignTool(foreign.name); if (this.attached) this.attached.error = error;
       void this.close(this.attached ? "closed" : "crashed", error.upstream?.code ?? error.code, true); return;

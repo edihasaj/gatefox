@@ -26,7 +26,8 @@ export class ClaudeToolCorrection {
   get hasCorrections(): boolean { return this.costs.length > 0; }
   /** Calls withheld from the caller by the request that just ended; the CLI rejects them natively. */
   get withheld(): string[] { return this.withheldIds; }
-  constructor(private readonly enabled: boolean, private readonly nativeNames: Set<string>, private readonly threadKey?: string) {}
+  constructor(private readonly enabled: boolean, private readonly nativeNames: Set<string>, private readonly threadKey?: string,
+    private readonly correctable: (name: string) => boolean = name => /^mcp__gateway__[A-Za-z0-9_]{1,51}$/.test(name)) {}
 
   /** Called by a live session for every request it runs, with the calls it still expects the CLI to reject. */
   expectRejections(ids: Iterable<string>): void {
@@ -36,7 +37,7 @@ export class ClaudeToolCorrection {
 
   admit(name: unknown, id: unknown): boolean {
     if (!this.enabled || typeof name !== "string" || this.nativeNames.has(name) ||
-      !/^mcp__gateway__[A-Za-z0-9_]{1,51}$/.test(name) || typeof id !== "string" || !id) return false;
+      !this.correctable(name) || typeof id !== "string" || !id) return false;
     const known = this.batch.get(id);
     if (known) {
       if (known.name !== name) this.stop("mixed_calls");
