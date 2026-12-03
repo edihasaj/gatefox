@@ -1,6 +1,7 @@
 import { oauthErrorCodes } from "./auth/chatgpt.js";
 import { ProviderError } from "./providers/provider.js";
 import { toolIdentityReasons } from "./providers/tool-identity.js";
+import { chatIncompleteReasons } from "./providers/chat-incomplete.js";
 import { classifyNetworkFailure, diagnosticNetworkCodes, networkCodesField, transientNetworkCodes } from "./provider-network.js";
 import { ResponsesTranslationError, translationItemTypes, translationReasons } from "./protocol/request.js";
 
@@ -22,6 +23,7 @@ const upstreamCodes = new Set([
   "native_builtin_tool", "malformed_tool_call", "duplicate_tool_id", "stream_interrupted", "session_start_timeout", "invalid_tool_arguments", "nontext_custom_input", "required_tool_missing", "tool_request_missing", "unannounced_tool",
   "cyber_policy", "bio_policy", "misalignment_policy_violation", "usage_not_included", "forced_tool_mismatch", "tool_choice_none",
   "usage_limit_reached", "subscription_sharing_usage_limit_exceeded", "subscription_sharing_unsupported_capability", "billing_hard_limit_reached", "billing_not_active",
+  "session_continuity_unavailable", ...chatIncompleteReasons,
 ]);
 const claudeCredentialReasons = new Set(["login_unavailable", "keychain_locked", "session_expired", "credential_revoked", "upstream_rejected", "unknown"]);
 const streamEvents = new Set([
@@ -138,7 +140,7 @@ export function providerFailureDiagnostic(input: ProviderFailureDiagnosticInput)
   if (upstream) {
     const upstreamCode = own(upstream, "code"); const event = own(upstream, "event"); const subtype = own(upstream, "subtype"); const upstreamRequestId = own(upstream, "requestId");
     if (typeof upstreamCode === "string" && (upstreamCodes.has(upstreamCode) || networkCodes.has(upstreamCode) || (event === "oauth_refresh" && (oauthErrorCodes.has(upstreamCode) || upstreamCode === "other" || upstreamCode === "none")))) result.upstreamCode = upstreamCode;
-    if (typeof event === "string" && ["error", "response.failed", "response.incomplete", "unknown", "http", "eof", "network", "oauth_refresh", "chat.tool_call", "claude.tool_use", "claude.assistant", "claude.result", "claude.stream", "gateway.session", "copilot.tool_use", "grok.tool_use", "grok.assistant", "grok.result"].includes(event)) result.upstreamEvent = event;
+    if (typeof event === "string" && ["error", "response.failed", "response.incomplete", "unknown", "http", "eof", "network", "oauth_refresh", "chat.tool_call", "chat.stream", "claude.tool_use", "claude.assistant", "claude.result", "claude.stream", "gateway.session", "copilot.tool_use", "grok.tool_use", "grok.assistant", "grok.result"].includes(event)) result.upstreamEvent = event;
     const stage = own(upstream, "stage");
     if (event === "network" && (stage === "connect" || stage === "stream" || stage === "unknown")) result.upstreamStage = stage;
     const codes = networkCodesField(own(upstream, "networkCodes"));
@@ -150,6 +152,11 @@ export function providerFailureDiagnostic(input: ProviderFailureDiagnosticInput)
       if (reason) result.upstreamReason = reason;
     }
     if (upstreamCode === "invalid_request" && (event === "claude.assistant" || event === "claude.result") && own(upstream, "reason") === "reasoning_extraction") result.upstreamReason = "reasoning_extraction";
+    // Continuity reasons are gateway constants (capacity, session_dead, initialize_timeout…), never caller data.
+    if (upstreamCode === "session_continuity_unavailable" && event === "gateway.session") {
+      const reason = own(upstream, "continuityReason");
+      if (typeof reason === "string" && /^[a-z][a-z_]{0,47}$/.test(reason)) result.upstreamReason = reason;
+    }
     if (typeof subtype === "string" && ["success", "error_during_execution", "error_max_turns", "error_max_budget_usd", "error_max_structured_output_retries", "unknown"].includes(subtype)) result.upstreamSubtype = subtype;
     if (typeof upstreamRequestId === "string" && /^[a-z0-9_-]{1,128}$/i.test(upstreamRequestId)) result.upstreamRequestId = upstreamRequestId;
     const stream = own(upstream, "stream");

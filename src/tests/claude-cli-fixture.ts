@@ -7,7 +7,8 @@ export interface FixtureReply {
   /** A thinking block streamed before the text. */
   thinking?: string;
   text?: string;
-  calls?: Array<{ tool: string; input: Record<string, unknown> }>;
+  /** `raw` emits `tool` verbatim instead of the registered `mcp__gateway__…` name, as a model that spells a caller alias. */
+  calls?: Array<{ tool: string; input: Record<string, unknown>; raw?: boolean }>;
   /** Rejects one unknown private tool inside this native turn, then selects the next reply. */
   nativeToolError?: boolean;
   /** Calls to these tools are unregistered: the CLI answers each with its own error, in block order, and runs the rest. */
@@ -35,6 +36,8 @@ export interface FixtureReply {
   exitAfterAuthentication?: boolean;
   /** Emits one native non-authentication assistant failure before any stream event. */
   failureCode?: string;
+  /** With `failureCode`, the failure arrives after the reply's visible text instead of before any output. */
+  failureAfterText?: boolean;
   /** Ends the turn with Claude's native private-reasoning refusal. */
   refused?: boolean;
   /** With `refused`, the live CLI prints some text and the refusal, then exits. */
@@ -167,7 +170,7 @@ async function fixtureMain(): Promise<void> {
       if (!live) process.exit(0);
       return;
     }
-    if (typeof reply.failureCode === "string") {
+    if (typeof reply.failureCode === "string" && !reply.failureAfterText) {
       out({ type: "assistant", error: reply.failureCode, message: { content: [{ type: "text", text: "test native failure" }] } });
       if (!live) process.exit(0);
       return;
@@ -188,6 +191,12 @@ async function fixtureMain(): Promise<void> {
       for (const piece of [value.slice(0, 2), value.slice(2)]) if (piece) event({ type: "content_block_delta", index, delta: { type: "text_delta", text: piece } });
       out({ type: "assistant", message: { id, content: [{ type: "text", text: value }] } }); event({ type: "content_block_stop", index: index++ });
     };
+    if (typeof reply.failureCode === "string" && reply.failureAfterText) {
+      text(reply.text ?? "partial answer");
+      out({ type: "assistant", error: reply.failureCode, message: { content: [{ type: "text", text: "test native failure" }] } });
+      if (!live) process.exit(0);
+      return;
+    }
     if (reply.exitAfterRefusal) {
       text("partial answer");
       out({ type: "assistant", error: "invalid_request", message: { content: [{ type: "text", text: "API Error: test refusal\n\nDetails: `[reasoning_extraction]`" }] } });
@@ -213,7 +222,8 @@ async function fixtureMain(): Promise<void> {
     if (reply.thinking) thinking(reply.thinking);
     if (reply.text) text(reply.text);
     if (reply.foreign) { event({ type: "content_block_start", index, content_block: { type: "tool_use", id: "toolu_foreign", name: reply.foreign, input: {} } }); return; }
-    const calls = ((reply.calls || []) as Json[]).map((entry, n) => ({ id: `toolu_${process.pid}_${counter}_${n}`, tool: entry.tool as string, name: `mcp__gateway__${names.get(entry.tool) ?? entry.tool}`, input: entry.input }));
+    const calls = ((reply.calls || []) as Json[]).map((entry, n) => ({ id: `toolu_${process.pid}_${counter}_${n}`, tool: entry.tool as string,
+      name: entry.raw ? entry.tool as string : `mcp__gateway__${names.get(entry.tool) ?? entry.tool}`, input: entry.input }));
     waitingTools = calls.length > 0;
     for (const [n, entry] of calls.entries()) {
       if (n === 1 && reply.between) text(reply.between);

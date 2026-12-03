@@ -51,13 +51,25 @@ test("a rate limit before any output leaves no hold, and the next message contin
   } finally { await h.done(); }
 });
 
-test("a rate limit after delivered tool results keeps the crash hold", { timeout: 30000 }, async () => {
-  const h = await harness("after-outputs", { replies: [{ calls: [{ tool: "read", input: {} }] }, { failureCode: "rate_limit" }, { text: "must not run" }] });
+// Regression: a limit or outage after output used to hold the chat for an hour as session_dead (8 times in late November 2026).
+test("a rate limit after delivered tool results leaves no hold, and the next caller message reseeds a live session", { timeout: 30000 }, async () => {
+  const h = await harness("after-outputs", { replies: [{ calls: [{ tool: "read", input: {} }] }, { failureCode: "rate_limit" }, { text: "back again" }] });
   try {
     const first = [user("Read")], output = await h.turn(first, { tools });
     const results = output.flatMap(item => item.type === "function_call" ? [{ type: "function_call_output" as const, call_id: item.call_id, output: "tool result" }] : []);
-    await assert.rejects(h.turn([...first, ...output, ...results], { tools }), limited);
-    assert.equal(h.hold(), "crashed");
-    assert.deepEqual(await h.starts(), ["live"]);
+    const history = [...first, ...output, ...results];
+    await assert.rejects(h.turn(history, { tools }), limited);
+    assert.equal(h.hold(), undefined, "no crash hold, so no session_dead");
+    assert.match(JSON.stringify(await h.turn([...history, user("retry")], { tools })), /back again/);
+    assert.deepEqual(await h.starts(), ["live", "live"], "the failed request was not replayed; the caller's next message seeded a fresh live session");
+  } finally { await h.done(); }
+});
+
+test("a temporary outage after visible output leaves no hold", { timeout: 30000 }, async () => {
+  const h = await harness("after-text", { replies: [{ failureCode: "server_error", failureAfterText: true, text: "partial" }, { text: "back again" }] });
+  try {
+    await assert.rejects(h.turn([user("first")]), (error: unknown) => error instanceof ProviderError && error.code === "upstream_unavailable");
+    assert.equal(h.hold(), undefined);
+    assert.match(JSON.stringify(await h.turn([user("first"), user("retry")])), /back again/);
   } finally { await h.done(); }
 });

@@ -365,8 +365,11 @@ export class ClaudeSession {
       // A native authentication failure before any output, tool-result delivery or steering changed nothing
       // in the CLI's history, so it must not hold the thread as a crash does: the next request retries the login.
       const authentication = !refused && nativeAuthenticationFailure(error) && replaySafeStart(attached);
-      // A usage or rate limit before any output likewise left the CLI's history untouched: the limit is the answer.
-      const limited = !refused && !authentication && providerLimit(error) && replaySafeStart(attached);
+      // A usage or rate limit, billing answer or temporary outage judges the account, never the CLI. Even after output or
+      // delivered tool results the request fails without replay and a later caller message reseeds from the caller's own
+      // history under the cache guard, as after a cut stream. Holding the chat for an hour (8 times in late November) did
+      // not protect anything. Queued steering stays final.
+      const limited = !refused && !authentication && providerLimit(error) && !attached.steered;
       const rejectedTool = rejectedClaudeTool(error);
       this.detach(attached); attached.turn.onEnd(refused ? "refused" : "failed", attached.turn.stream.observedTokens);
       if (refused) void this.close("closed", "refused", true);
@@ -405,7 +408,9 @@ export class ClaudeSession {
     const uses = [...(event?.type === "content_block_start" && event.content_block ? [event.content_block] : []), ...(Array.isArray(content) ? content as Block[] : [])].filter(block => block?.type === "tool_use");
     if (uses.length) this.messageTool = true;
     // Backstop to --tools "": any other tool ends the session as soon as it is read, before the CLI could run it, however slowly the caller reads.
-    const foreign = uses.find(block => typeof block.name !== "string" || !block.name.startsWith("mcp__gateway__"));
+    // The one exception is a lowercase alias of a declared caller tool on a correcting turn; the CLI rejects it natively.
+    const foreign = uses.find(block => typeof block.name !== "string" || !block.name.startsWith("mcp__gateway__") &&
+      this.attached?.turn.stream.correctsAlias?.(block.name) !== true);
     if (foreign) {
       const error = foreignTool(foreign.name); if (this.attached) this.attached.error = error;
       void this.close(this.attached ? "closed" : "crashed", error.upstream?.code ?? error.code, true); return;
@@ -492,7 +497,7 @@ export class ClaudeSession {
     // it skips the crash hold only when nothing before it changed the CLI's history.
     const login = outcome === "crashed" && attached && !attached.error && !refusal ? queuedAuthentication(attached.queue) : undefined;
     if (login && replaySafeStart(attached!)) { outcome = "closed"; reason = "authentication_failed"; markReplaySafeAuthentication(login); }
-    const limit = outcome === "crashed" && attached && !attached.error && !refusal && !login && replaySafeStart(attached) ? queuedLimit(attached.queue) : undefined;
+    const limit = outcome === "crashed" && attached && !attached.error && !refusal && !login && !attached.steered ? queuedLimit(attached.queue) : undefined;
     if (limit) { outcome = "closed"; reason = limit.upstream?.code ?? limit.code; }
     if (attached) {
       this.detach(attached); attached.turn.onEnd(refusal ? "refused" : "failed", attached.turn.stream.observedTokens);

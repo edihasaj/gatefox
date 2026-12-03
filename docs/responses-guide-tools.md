@@ -74,9 +74,19 @@ sessions. The readable catalog applies when a new session starts; installing thi
 change does not force a naming-related reseed of an active chat.
 
 Exact aliases apply to translated call parsing and historical replay. A live
-Claude CLI must actually address its registered virtual MCP tool. Its early
-confinement guard therefore still rejects non-gateway native names, even when
-they resemble a caller alias. `scripts/probe-claude-tool-identities.mjs` verified
+Claude CLI must actually address its registered virtual MCP tool, so a live call
+that spells a declared tool by its caller alias (`exec_command`,
+`functions.exec_command`) is never translated and forwarded. It is corrected
+natively instead, like an unregistered `mcp__gateway__…` name: the CLI answers it
+with its own tool error and the model picks the registered name in the same turn.
+Before December 2026 this ended the request with `unknown_tool` (Claude returned
+an undeclared tool call); production telemetry showed every such alias rejection
+failing while every invented gateway name recovered. Only exact, lowercase-initial
+aliases of a declared tool qualify, and only on a live correcting turn. Claude CLI
+built-ins are PascalCase, so `Bash`, `Read` and other built-in spellings, foreign
+names and undeclared names still end the session at the early confinement guard
+before the CLI could run them, even when a caller declares a tool of that name.
+`scripts/probe-claude-tool-identities.mjs` verified
 with CLI 2.1.299 and a synthetic API that only the registered
 `mcp__gateway__…` name delivered the virtual relay result; bare native names and
 qualified/local caller aliases produced internal CLI tool errors instead. The

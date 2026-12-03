@@ -1,6 +1,17 @@
 import type { OpenAITool } from "../protocol/types.js";
 import { claudeNativeToolName, claudeToolBindings } from "./claude-tool-names.js";
 
+/**
+ * Names a live CLI rejects with its own tool error, so the model can correct itself within the turn:
+ * unregistered private gateway names, and exact caller aliases that are not the registered native name.
+ * Claude CLI built-ins are PascalCase (Bash, Read, Task…), so an alias must start lowercase; built-in
+ * spellings and arbitrary foreign names stay final failures even when a caller declares them.
+ */
+export function claudeCorrectableName(name: string, bindings: Map<string, OpenAITool | undefined>, aliases: boolean): boolean {
+  if (/^mcp__gateway__[A-Za-z0-9_]{1,51}$/.test(name)) return true;
+  return aliases && bindings.has(name) && /^[a-z][A-Za-z0-9_.]{0,127}$/.test(name);
+}
+
 /** Fixed categories only. Never retain the rejected name, namespace, arguments or prompt. */
 export function claudeToolNameCategory(name: unknown, tools: OpenAITool[]): string {
   if (name === undefined || name === null) return "missing_name";

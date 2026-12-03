@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test, { after, before } from "node:test";
-import { chmod, mkdir, mkdtemp, rm, symlink, unlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, stat, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createServer } from "node:http";
@@ -228,4 +228,17 @@ test("active flags preserve empty arrays through broker and event relay", async 
   assert.equal(emitted.length, 1, "response callbacks do not become status events");
   await bridge.receivePeer(peer, { method: "thread/status/changed", params: { threadId: "empty-flags", status: { type: "active" } } });
   assert.equal(emitted.length, 1, "malformed active packets never gain invented flags");
+});
+
+test("ending a test runtime root removes its /tmp socket folder", { timeout: 10000 }, async t => {
+  if (!unixSockets) return t.skip("the sandbox does not permit Unix-domain sockets");
+  const scratch = await mkdtemp(join(root, "socket-cleanup-")); setNativeRuntimeRootForTests(scratch);
+  const status = new NativeRuntimeStatus({ nativeHome: join(scratch, "native"), readOnlyNativeRequest: async () => ({}), emitStatus: () => {} });
+  const socketHome = (status as unknown as { socketHome: string }).socketHome;
+  try {
+    assert.ok(socketHome.startsWith("/tmp/gw-runtime-test-"));
+    await status.start();
+    await stat(socketHome);
+  } finally { await status.stop(); setNativeRuntimeRootForTests(root); }
+  await assert.rejects(stat(socketHome), { code: "ENOENT" }, "the per-override socket folder does not outlive the test");
 });

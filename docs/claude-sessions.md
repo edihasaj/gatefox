@@ -429,8 +429,13 @@ without a crash hold and the request reports the limit itself (`usage_limit`,
 `rate_limit_exceeded`, `insufficient_quota` or `upstream_unavailable`). The next
 caller request starts a fresh live session on the same chat, as after a login
 failure. A limit that unread lines report just before the CLI exits is handled the
-same way when it is the first terminal frame. After output or a tool handoff the
-crash hold remains, because the turn may have advanced.
+same way when it is the first terminal frame. Since December 2026 the same applies
+after visible output or delivered tool results: the failed request is not replayed,
+and the next caller message seeds a new live session from the caller's own history
+under the cache guard, as after a [cut stream](#recover-after-an-interrupted-connection). Earlier releases kept
+an hour-long crash hold there, which blocked eight chats as `session_dead` in late
+November without protecting anything. Text already shown may be generated again.
+A request with queued steering still fails finally.
 
 On November 14, 2026, two Fable chats on Studio hit a temporary Claude throttle
 (`rate_limit`) at 21:57 and 22:23 UTC. Release 2.0.6 and earlier treated it as a

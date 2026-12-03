@@ -4,6 +4,7 @@ import { readEvents } from "../protocol/sse.js";
 import type { ResponsesRequest, InferenceEvent, Usage, OpenAIChatMessage } from "../protocol/types.js";
 import { ProviderError, providerConversationId, type InferenceContext, type Provider } from "./provider.js";
 import { ChatOverflowGuard, overflowExhausted } from "./chat-overflow-guard.js";
+import { chatIncomplete } from "./chat-incomplete.js";
 import { apiRoutingHeaders } from "./api-routing.js";
 import { generationOptions } from "./generation-options.js";
 import { tailnetFetch, type TailnetSeams } from "../tailnet.js";
@@ -96,7 +97,6 @@ function timeoutError(): ProviderError { return new ProviderError("timeout", "Ch
 function malformedToolCall(message: string, code: "unknown_tool" | "invalid_tool_arguments"): ProviderError {
   return new ProviderError("malformed_tool_call", message, 502, { code, event: "chat.tool_call" });
 }
-function incomplete(message: string): ProviderError { return new ProviderError("incomplete", message, 502); }
 function unknownFields(value: object, allowed: ReadonlySet<string>): boolean { return Object.keys(value).some(key => !allowed.has(key)); }
 function nullOnly(value: object, fields: readonly string[]): boolean { return fields.some(field => Object.hasOwn(value, field) && (value as Record<string, unknown>)[field] !== null); }
 
@@ -235,11 +235,11 @@ export class ChatCompletionsAPI implements Provider {
         }
         if (!usageEmitted) yield { type: "usage", usage: cumulative };
         if (largeUncachedUsage({ inputTokens: outcome.usage.input_tokens, cachedTokens: outcome.usage.input_tokens_details?.cached_tokens })) {
-          throw new ProviderError("incomplete", "Chat API returned an empty large-context completion; stopped before replaying measured uncached input", 502);
+          throw chatIncomplete("Chat API returned an empty large-context completion; stopped before replaying measured uncached input", "empty_large_context");
         }
         if (attempt === 2) {
           reportRecovery(this.recovery, { outcome: "exhausted", model: request.model, attempt, durationMs: outcome.durationMs, usage: cumulative });
-          throw new ProviderError("incomplete", "Chat API returned an empty completion", 502);
+          throw chatIncomplete("Chat API returned an empty completion", "empty_completion");
         }
         if (signal.aborted) return;
         reportRecovery(this.recovery, { outcome: "retry", model: request.model, attempt, durationMs: outcome.durationMs, usage: cumulative });
@@ -282,12 +282,12 @@ export class ChatCompletionsAPI implements Provider {
         throw new ProviderError(response.status === 429 ? "usage_limit" : response.status === 401 ? "authentication" : "upstream_error", `Chat API returned HTTP ${response.status}`, [400, 401, 403, 429].includes(response.status) ? response.status : 502,
           response.status === 502 || response.status === 503 ? { event: "http", httpStatus: response.status } : undefined);
       }
-      if (!response.body) throw incomplete("Chat API returned no stream");
+      if (!response.body) throw chatIncomplete("Chat API returned no stream", "no_stream");
       for await (const event of readEvents(response.body, "chat")) {
         const observed = event.usage as { prompt_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } } | undefined;
         if (observed && typeof observed === "object") context.observeCacheUsage?.({ inputTokens: observed.prompt_tokens,
           cachedTokens: observed.prompt_tokens_details?.cached_tokens });
-        if (done) throw incomplete("Chat API returned data after completion");
+        if (done) throw chatIncomplete("Chat API returned data after completion", "data_after_completion");
         if (strictEmpty && (nullOnly(event, ["prompt_token_ids", "prompt_text"]) || unknownFields(event, chatEnvelopeFields))) refusedOrMalformed = true;
         if (event.type === "error") {
           const typed = responsesStreamError(event); if (typed.code === "context_length_exceeded") throw typed;
@@ -298,7 +298,8 @@ export class ChatCompletionsAPI implements Provider {
           const complete = !!finish && (["stop", "tool_calls"].includes(finish) || capped);
           // vLLM ends an explicitly selected named-tool call with stop rather than tool_calls.
           const namedToolStop = finish === "stop" && choice !== null && typeof choice === "object" && calls.size > 0;
-          if (!complete || (!namedToolStop && ((finish === "tool_calls") !== (calls.size > 0))) || (capped && calls.size > 0)) throw incomplete("Chat API response was incomplete or refused");
+          if (!complete || (!namedToolStop && ((finish === "tool_calls") !== (calls.size > 0))) || (capped && calls.size > 0)) throw chatIncomplete("Chat API response was incomplete or refused",
+            !finish ? "missing_finish" : finish === "length" ? "length" : !complete ? "unsupported_finish" : "finish_mismatch");
           if ((choice === "required" || typeof choice === "object") && !calls.size) throw new ProviderError("invalid_tool_call", "Chat API omitted the required tool");
           done = true;
           const noVisibleOutput = finish === "stop" && !calls.size && !textBytes && !toolFragments;
@@ -306,19 +307,19 @@ export class ChatCompletionsAPI implements Provider {
           // turn successfully even when the model only planned its next action.
           if (noVisibleOutput && context.clientProtocol !== "messages") {
             yield { type: "usage", usage };
-            throw incomplete("Chat API returned no answer or tool call");
+            throw chatIncomplete("Chat API returned no answer or tool call", "no_answer");
           }
-          if (strictEmpty && noVisibleOutput && (refusedOrMalformed || !sawChoiceModel || !exactChoiceModels)) throw incomplete("Chat API response was incomplete or refused");
+          if (strictEmpty && noVisibleOutput && (refusedOrMalformed || !sawChoiceModel || !exactChoiceModels)) throw chatIncomplete("Chat API response was incomplete or refused", "refused_or_malformed");
           const empty = noVisibleOutput && sawChoiceModel && exactChoiceModels;
           if (empty && strictEmpty) { eofTimer = setTimeout(() => { eofExpired = true; eof.abort(); }, Math.min(recoveryEofMs, eofTimeoutMs)); continue; }
           return { empty: false, usage, durationMs: Date.now() - started, calls, capped };
         }
         if (event.model !== undefined && event.model !== request.model) throw new ProviderError("model_route", "Chat API returned a different model", 502);
-        if (strictEmpty && event.usage != null && (typeof event.usage !== "object" || Array.isArray(event.usage))) throw incomplete("Chat API returned invalid usage");
+        if (strictEmpty && event.usage != null && (typeof event.usage !== "object" || Array.isArray(event.usage))) throw chatIncomplete("Chat API returned invalid usage", "invalid_usage");
         const wireUsage = event.usage as { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number; prompt_tokens_details?: { cached_tokens?: unknown } | null } | null | undefined;
         if (wireUsage) {
           if (strictEmpty && [wireUsage.prompt_tokens, wireUsage.completion_tokens, wireUsage.total_tokens].some(value => value !== undefined && (typeof value !== "number" || !Number.isFinite(value) || value < 0))) {
-            throw incomplete("Chat API returned invalid usage");
+            throw chatIncomplete("Chat API returned invalid usage", "invalid_usage");
           }
           // vLLM and OpenAI report prefix-cache reuse as prompt_tokens_details.cached_tokens; carry it so cache hits are visible.
           const wireCached = wireUsage.prompt_tokens_details?.cached_tokens;
@@ -340,7 +341,7 @@ export class ChatCompletionsAPI implements Provider {
           const rawDelta = next.delta;
           if (strictEmpty && (rawDelta === undefined || rawDelta === null || typeof rawDelta !== "object" || Array.isArray(rawDelta))) refusedOrMalformed = true;
           const delta = rawDelta && typeof rawDelta === "object" && !Array.isArray(rawDelta) ? rawDelta : {};
-          if (finish && (delta.content || delta.reasoning_content || delta.reasoning || delta.tool_calls?.length)) throw incomplete("Chat API returned content after completion");
+          if (finish && (delta.content || delta.reasoning_content || delta.reasoning || delta.tool_calls?.length)) throw chatIncomplete("Chat API returned content after completion", "content_after_completion");
           if (strictEmpty && ((delta.content !== undefined && typeof delta.content !== "string") || (delta.reasoning_content !== undefined && typeof delta.reasoning_content !== "string")
             || (delta.reasoning !== undefined && typeof delta.reasoning !== "string") || (delta.tool_calls !== undefined && !Array.isArray(delta.tool_calls))
             || unknownFields(delta, chatDeltaFields))) refusedOrMalformed = true;
@@ -361,13 +362,13 @@ export class ChatCompletionsAPI implements Provider {
             if (call.arguments.length > 8 * 1024 * 1024) throw new ProviderError("output_too_large", "Tool arguments exceed 8 MiB");
             calls.set(part.index, call);
           }
-          if (next.finish_reason) { if (finish) throw incomplete("Chat API repeated its completion"); finish = next.finish_reason; }
+          if (next.finish_reason) { if (finish) throw chatIncomplete("Chat API repeated its completion", "repeated_completion"); finish = next.finish_reason; }
         }
       }
       if (done && strictEmpty) return { empty: true, usage, durationMs: Date.now() - started, calls, capped: false };
-      throw incomplete("Chat API stream ended without completion");
+      throw chatIncomplete("Chat API stream ended without completion", "no_completion");
     } catch (error) {
-      if (eofExpired) throw incomplete("Chat API stream did not end after completion");
+      if (eofExpired) throw chatIncomplete("Chat API stream did not end after completion", "eof_timeout");
       if (deadline?.aborted && !caller.aborted) throw timeoutError();
       throw error;
     } finally { clearTimeout(eofTimer); }
