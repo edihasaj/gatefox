@@ -28,6 +28,8 @@ export class ProviderError extends Error {
     readonly upstream?: { code?: string; event?: string; requestId?: string; retryAfterMs?: number; subtype?: string; httpStatus?: number; stream?: ProviderStreamDiagnostic;
       /** Fixed provider-specific classification; never provider diagnostic text. */
       reason?: ProviderUpstreamReason;
+      /** Gateway-constant reason a live CLI conversation could not continue (capacity, session_dead…). */
+      continuityReason?: string;
       /** Fixed raw transport boundary; raw exception text and topology never cross it. */
       stage?: ProviderNetworkStage;
       /** Internal retry admission for a known transient network class only. */

@@ -109,6 +109,15 @@ receive an explicit `{input: string}` schema instead of a native custom-tool
 declaration that the upstream may convert without its required input envelope.
 Stable, namespace-safe wire names map back to the exact caller identity; forced
 choices, historical calls, results and grammar guidance follow the same mapping.
+Wire names are readable: an ordinary tool keeps its own name (`Bash`,
+`exec_command`), and a namespaced one is sent as `n<length>_<namespace>_<name>`
+(`n5_files_read`). Only unsafe, reserved (`n<digits>_`, `or_`, `grok_`) or
+over-long names use the stable `or_`/`grok_` SHA-256 hash. Models copy readable
+names reliably and opaque hashes poorly: with hashed names, Claude-style
+(`messages`) clients on DeepSeek answered a familiar name such as `Bash` instead
+of the hash in 150 of about 1,900 requests (7.9%), each failing as
+`unknown_wire_tool`. The same finding drove the Qwen naming change in
+[Responses tools](responses-guide-tools.md#tool-naming-and-replayed-calls).
 Arbitrary Responses endpoints and Codex subscriptions keep their native wire.
 Responses tool-name/catalog mismatches report the separate `tool_identity_failure`
 category. Fixed diagnostic reasons distinguish `missing_tool_name`,

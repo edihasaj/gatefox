@@ -15,7 +15,7 @@ export class CliContinuityUnavailable extends ProviderError {
       : provider === "Gemini" && ["parked", "reaped", "tool_wait_expired", "closed", "session_missing"].includes(reason)
       ? `This Gemini chat can no longer continue (${reason}): its Gemini session closed, or the chat started on another model. Start a new chat for Gemini, or set geminiSessions.resume to replay so GateFox sends the chat history to a new session.`
       : `${provider} session continuation is unavailable (${reason}). Gateway stopped without automatically replaying the conversation. Retry after the provider is available, finish the other active turn, or start a fresh chat.`,
-      400, { code: "session_continuity_unavailable", event: "gateway.session" });
+      400, { code: "session_continuity_unavailable", event: "gateway.session", continuityReason: reason });
   }
 }
 

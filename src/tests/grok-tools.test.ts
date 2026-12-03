@@ -20,7 +20,7 @@ function bridge(value: ResponsesRequest) {
   assert.ok(result); return result;
 }
 
-test("Grok wire names are stable across catalog order, namespace-safe, and preserve function strict schemas", () => {
+test("Grok wire names are readable, stable across catalog order, namespace-safe, and preserve function strict schemas", () => {
   const first = request([custom("patch", "files"), custom("patch", "workspace"), fn("read", "files", true)]);
   const second = request([fn("read", "files", true), custom("patch", "workspace"), custom("patch", "files")]);
   const left = bridge(first).body.tools as Array<Record<string, unknown>>;
@@ -29,7 +29,7 @@ test("Grok wire names are stable across catalog order, namespace-safe, and prese
   for (const [description, tool] of byDescription(left)) {
     const match = byDescription(right).get(description)!;
     assert.equal(tool.name, match.name);
-    assert.match(String(tool.name), /^grok_[A-Za-z0-9_-]{43}$/);
+    assert.match(String(tool.name), /^n(5_files|9_workspace)_(patch|read)$/);
     assert.ok(String(tool.name).length <= 64);
   }
   assert.equal(new Set(left.map(tool => tool.name)).size, 3);
@@ -52,7 +52,7 @@ test("Grok lifts lite tools, remaps forced choice and replay, and leaves opaque 
   const result = bridge(value).body;
   assert.equal((result.input as Array<Record<string, unknown>>).some(item => item.type === "additional_tools"), false);
   const call = (result.input as Array<Record<string, unknown>>).find(item => item.call_id === "custom-call" && item.type === "function_call")!;
-  assert.equal(call.namespace, undefined); assert.match(String(call.name), /^grok_/);
+  assert.equal(call.namespace, undefined); assert.equal(call.name, "n5_files_patch");
   assert.equal(call.arguments, JSON.stringify({ input: "raw patch" })); assert.deepEqual(call.encrypted_function_args, ["opaque-call"]);
   const output = (result.input as Array<Record<string, unknown>>).find(item => item.type === "function_call_output")!;
   assert.equal(output.name, undefined); assert.equal(output.namespace, undefined);
@@ -88,7 +88,7 @@ test("Grok replays a removed custom tool under its original stable identity and 
   const replay = bodies[1].input as Array<Record<string, unknown>>;
   const call = replay.find(item => item.type === "function_call")!;
   assert.equal(call.arguments, JSON.stringify({ input: "*** patch" }));
-  assert.match(String(call.name), /^grok_/);
+  assert.equal(call.name, "n5_files_patch");
   assert.equal(replay.find(item => item.type === "function_call_output")?.name, undefined);
   assert.equal(replay.find(item => item.type === "function_call_output")?.namespace, undefined);
 });

@@ -64,3 +64,18 @@ test("Responses identity refusal records the actual stream boundary and dispatch
     assert.equal(dispatched, 0); assert.equal(requests, 1);
   }
 });
+
+test("OpenRouter wire names stay readable so models can copy them, with hash fallbacks for unsafe, reserved or shared names", () => {
+  const names = (tools: unknown[]) => (responsesFunctionTools({ model: "fixture", input: "go", tools: tools as never[] }, "or").body.tools as Array<{ name: string }>).map(tool => tool.name);
+  // Claude-style clients answered `Bash` instead of an opaque `or_<hash>` in 7.9% of DeepSeek requests.
+  assert.deepEqual(names([{ type: "function", name: "Bash" }, { type: "function", name: "mcp__recall__query" }, { type: "namespace", name: "files", tools: [{ type: "function", name: "read" }] }]),
+    ["Bash", "mcp__recall__query", "n5_files_read"]);
+  for (const reserved of ["n5_files_read", "or_custom", "bad.name", "x".repeat(65)])
+    assert.match(names([{ type: "function", name: reserved }])[0], /^or_[A-Za-z0-9_-]{43}$/, reserved);
+  // Names do not depend on catalog order.
+  const catalog = [{ type: "custom", name: "apply_patch" }, { type: "function", name: "read" }, { type: "namespace", name: "files", tools: [{ type: "function", name: "read" }] }];
+  assert.deepEqual(names(catalog), ["apply_patch", "read", "n5_files_read"]);
+  assert.deepEqual(names([...catalog].reverse()), ["n5_files_read", "read", "apply_patch"]);
+  const bridge = responsesFunctionTools({ model: "fixture", input: "go", tools: [{ type: "function", name: "Bash" }] }, "or");
+  assert.equal(bridge.restoreItem({ type: "function_call", name: "Bash" }).name, "Bash");
+});

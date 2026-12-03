@@ -199,6 +199,23 @@ models, or try to bypass the provider's refusal. A refusal is not a crash: the
 session ends as `claude_session` `closed` with `missReason: refused` and no replay
 hold. The next message goes to Claude, and the cache stop limits repeated resends.
 
+## Continuity refusals and incomplete Chat streams
+
+A live CLI conversation that cannot continue (Claude, Copilot, Grok, Gemini) fails with
+`upstreamCode: session_continuity_unavailable` and event `gateway.session`. Its
+fixed gateway reason, such as `capacity`, `session_dead` or `initialize_timeout`,
+is recorded as `upstreamReason`. Before December 2026 both fields were dropped, so
+these refusals appeared only as `invalid_request`.
+
+A Chat Completions stream that ends badly keeps the client-facing `incomplete`
+code and records which defect ended it as `upstreamCode` with event `chat.stream`:
+`no_stream`, `data_after_completion`, `missing_finish`, `length`,
+`unsupported_finish`, `finish_mismatch`, `no_answer`, `refused_or_malformed`,
+`invalid_usage`, `content_after_completion`, `repeated_completion`,
+`no_completion`, `eof_timeout`, `empty_completion` or `empty_large_context`.
+Between 26 and 30 November 428 Qwen requests failed as `incomplete` after 100 to
+1000 seconds with no usage, and the old record could not say which defect it was.
+
 ## Grok CLI records
 
 Each Grok subscription request writes one `grok_cli` event: `model`, `effort`,
