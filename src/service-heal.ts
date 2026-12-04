@@ -46,7 +46,7 @@ export function scheduleServiceHealth(stateDirectory: string, configPath: string
     const { loadConfig } = await import("./config.js");
     const { runHealth } = await import("./health.js");
     const config = await loadConfig(configPath);
-    await runHealth({ stateDirectory: config.stateDirectory, port: config.port, clientOnly: config.clientOnly, push: true, signal });
+    await runHealth({ stateDirectory: config.stateDirectory, port: config.port, clientOnly: config.clientOnly, unattended: config.unattended, push: true, signal });
   } });
 }
 

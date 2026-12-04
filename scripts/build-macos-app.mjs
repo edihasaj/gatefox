@@ -166,6 +166,7 @@ writeFileSync(join(app, 'Contents/Info.plist'), `<?xml version="1.0" encoding="U
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSPrincipalClass</key><string>NSApplication</string>
+<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>com.edihasaj.harness-gateway.account-alert</string><key>CFBundleURLSchemes</key><array><string>gatefox</string></array></dict></array>
 <key>NSAppleEventsUsageDescription</key><string>GateFox lets tools you approve automate other apps on this Mac.</string>
 <key>NSLocalNetworkUsageDescription</key><string>GateFox connects to the gateway and model servers you configure on your local network.</string>
 </dict></plist>

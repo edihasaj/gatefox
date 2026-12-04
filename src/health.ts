@@ -17,6 +17,7 @@ import { emptySignals, readHealthTelemetry, refusalOngoingMs, summarizeHealthEve
 import { pushFindings, pushVerdict, pushUrlPath, readPushUrl, type PushUrlReader } from "./health-push.js";
 import { runSmoke, type SmokeAnswer, type SmokeRunner } from "./health-smoke.js";
 import { readHealthState, writeHealthState, smokeCovers, type HealthState } from "./health-state.js";
+import { accountFindings } from "./account-watch/health.js";
 
 /**
  * `gateway health` — one verdict for this Mac, in one pass, with no network beyond
@@ -35,6 +36,8 @@ export interface HealthOptions {
   stateDirectory: string;
   port: number;
   clientOnly?: boolean;
+  /** A headless server: its account alerts must reach the push monitor. */
+  unattended?: boolean;
   /** Send the verdict to the monitor named by `<state>/alert-push-url`. */
   push?: boolean;
   /** Run the compatibility check even though the app has not changed. */
@@ -206,6 +209,7 @@ export async function runHealth(options: HealthOptions, deps: HealthDeps = {}): 
   const signals = await note("telemetry", async () => summarizeHealthEvents(deps.telemetry
     ? await deps.telemetry(options.stateDirectory)
     : await readHealthTelemetry(options.stateDirectory, { readFile, now: () => now, windowMs: deps.windowMs, ...(deps.now ? { until: now } : {}) }), { now, markers: serviceStarts, skewMarkers }), emptySignals());
+  const accounts = options.clientOnly ? [] : await note<Finding[]>("accounts", () => accountFindings(options.stateDirectory, readFile, options.unattended), []);
   const desktop = await note<Finding[]>("desktop", () => desktopFindings(options.stateDirectory, app.path, { readFile, exec: deps.exec }), []);
   // A probe that could not run at all says so about itself; one that ran and got no answer says so about inference.
   const inference: InferenceProbe = options.clientOnly
@@ -225,7 +229,7 @@ export async function runHealth(options: HealthOptions, deps: HealthDeps = {}): 
     ...appFindings(app, change.changed), ...components.findings, ...upgradeFindings(plan, laggingWithService(components.lagging, versions, status), components.stale, trustedSnapshot(versions, status) ? status.controllerRelease : undefined, versions.installed, trustedSnapshot(versions, status) ? status.liveUpdates : undefined),
     ...serviceFindings(status, signals), ...relayFindings(status, relay, now), ...inferenceFindings(inference, versions.installed),
     ...errorFindings(signals, nativePaused(status)), ...desktop, ...smokeFindings(smoke.outcome.result, smoke.outcome.phase),
-    ...installLock, ...unreadable,
+    ...installLock, ...accounts, ...unreadable,
   ];
   const report: HealthReport = {
     at, verdict: verdictOf(findings), findings,
@@ -334,7 +338,7 @@ export async function healthCommand(args: string[], deps: HealthCommandDeps = {}
   let config;
   try { config = await loadConfig(await (deps.configPath ?? (async () => configPath()))()); }
   catch { err("health: no readable gateway configuration on this Mac\n"); return 2; }
-  const report = await runHealth({ stateDirectory: config.stateDirectory, port: config.port, clientOnly: config.clientOnly, push: args.includes("--push"), smoke: args.includes("--smoke") }, deps);
+  const report = await runHealth({ stateDirectory: config.stateDirectory, port: config.port, clientOnly: config.clientOnly, unattended: config.unattended, push: args.includes("--push"), smoke: args.includes("--smoke") }, deps);
   out(args.includes("--json") ? JSON.stringify(report, null, 2) + "\n" : formatHealth(report));
   // A monitor URL this watchdog will not read is a broken alert path, so it also says so where
   // a script looking only at the verdict line will see it. The message is fixed: no path, no URL.

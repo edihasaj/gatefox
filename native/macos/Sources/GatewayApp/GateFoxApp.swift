@@ -44,6 +44,9 @@ struct GateFoxApp: App {
                     lifecycle.connections = connections
                     lifecycle.gateway = model
                     lifecycle.updates = updates
+                    lifecycle.accountAlerts.navigation = navigation
+                    lifecycle.accountAlerts.connections = connections
+                    lifecycle.accountAlerts.flush()
                 }
                 .onDisappear { Task { await connections.endWizardSession() } }
                 .sheet(isPresented: $navigation.showSetup, onDismiss: {

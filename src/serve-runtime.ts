@@ -6,6 +6,7 @@ import { loadConfig, type GatewayConfig } from "./config.js";
 import { LiveConfig } from "./live-config.js";
 import { adoptGatewayHandler, createGatewayHandler, type GatewayHandler, type GatewayServer } from "./server.js";
 import { refreshModelMetadata } from "./model-refresh.js";
+import { AccountWatch, setActiveAccountWatch, watchIntervalMs } from "./account-watch/watch.js";
 import { configureTelemetry, telemetry } from "./telemetry.js";
 import { startErrorReports } from "./error-report.js";
 import { releaseState, watchForUpgrade } from "./self-update.js";
@@ -82,6 +83,10 @@ export async function startServeRuntime(configPath: string, port?: number, serve
   // Model metadata follows each provider's own catalog: shortly after start, then every six hours.
   const refresh = () => { void refreshModelMetadata(configPath).then(updated => { if (updated.length) telemetry("model_metadata_refreshed", { providers: updated.join(",") }); }).catch(() => {}); };
   const first = setTimeout(refresh, 60_000); first.unref(); const every = setInterval(refresh, 6 * 60 * 60_000); every.unref();
+  // Account sign-ins are kept alive and lost ones announced from this same service tree.
+  const accounts = new AccountWatch(configPath); setActiveAccountWatch(accounts);
+  const watchFirst = setTimeout(() => { void accounts.tick(); }, 2 * 60_000); watchFirst.unref();
+  const watchEvery = setInterval(() => { void accounts.tick(); }, watchIntervalMs); watchEvery.unref();
   let runtime: ServeRuntime;
   const stopWatching = watchForUpgrade("server", () => true, async () => {
     const next = await installedServeRuntime();
@@ -104,7 +109,7 @@ export async function startServeRuntime(configPath: string, port?: number, serve
   runtime = { version: serveRuntimeVersion, stop: () => {
     if (stopped) return stopping;
     // The tailnet sockets stay with the process: the runtime that takes over reconciles them, and the server's close ends them.
-    stopped = true; tailnetTarget = undefined; gateway.off("close", onClose); clearTimeout(first); clearInterval(every); clearInterval(tailnetTimer); stopWatching(); releaseWhenDrained();
+    stopped = true; tailnetTarget = undefined; gateway.off("close", onClose); clearTimeout(first); clearInterval(every); clearTimeout(watchFirst); clearInterval(watchEvery); clearInterval(tailnetTimer); stopWatching(); releaseWhenDrained();
     return stopping = Promise.resolve(maintenance.stop());
   } };
   const onClose = () => { void runtime.stop(); };

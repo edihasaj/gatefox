@@ -8,10 +8,22 @@ final class GatewayLifecycleDelegate: NSObject, NSApplicationDelegate {
     weak var gateway: GatewayModel?
     weak var updates: GatewayUpdatesModel?
     private var terminationPending = false
+    let accountAlerts = GatewayAccountAlerts()
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         AppRelocation.relocateIfNeeded(homeDirectory: FileManager.default.homeDirectoryForCurrentUser) { relaunched in
             if relaunched { NSApp.terminate(nil) }
+        }
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        accountAlerts.start()
+    }
+
+    /// The gateway service reports a lost account sign-in here; the app turns it into a notification.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            if let alert = GatewayAccountAlert(url: url) { accountAlerts.post(alert) }
         }
     }
 
