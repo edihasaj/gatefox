@@ -5,6 +5,7 @@ import { writePrivateJson, type GatewayConfig } from "./config.js";
 import { AppServerConnection, isId, object, type EngineStopReason, type Id, type Message } from "./app-server-connection.js";
 import { DesktopCatalog } from "./desktop-catalog.js";
 import { gatewayEngineHome, gatewayEnvironment } from "./gateway-engine-home.js";
+import { mcpCredentialEnvironment } from "./mcp-credential-env.js";
 import { ExecutionHostClient, awaitHostNativeOwnership, nativeFallbackReason, privateEnginesHoldNativeHome, type NativeFallbackReason, type NativeLaunchRecord } from "./execution-host-client.js";
 import { handbackPending, nothingToJoin, type PrivateNativeLease } from "./native-execution-host-storage.js";
 import { NativeHandback } from "./native-handback.js";
@@ -904,6 +905,8 @@ export class AppServerBackends {
       const latest = object((await this.native.request("config/read", {})).config);
       const settings = { ...this.settings, ...(latest.agents ? { agents: latest.agents } : {}) };
       const home = await gatewayEngineHome(resolve(this.config.stateDirectory, "desktop-generations", revision), settings);
+      // MCP servers that read a credential from a named variable get it, as they would from the app (see mcp-credential-env.ts).
+      const credentials = await mcpCredentialEnvironment(settings);
       const path = resolve(this.config.stateDirectory, `desktop-catalog-${snapshot.revision}.json`);
       await writePrivateJson(path, this.catalog.combined(snapshot));
       const forwarded: string[] = [];
@@ -922,7 +925,7 @@ export class AppServerBackends {
         this.forgetConnection(engine.connection);
         if (!this.closing) for (const [threadId, id] of engine.active) void this.emit({ method: "turn/completed", params: { threadId, turn: { id, items: [], status: "failed", error: { message: "Gateway executor exited. Resume this chat to recover its saved history.", codexErrorInfo: "internalServerError", additionalDetails: null } } } });
         engine.active.clear();
-      }, gatewayEnvironment(home), "gateway");
+      }, { ...gatewayEnvironment(home), ...credentials }, "gateway");
       engine.compaction = this.compaction.session({ models: snapshot.models, settings, args, aliases: engine.aliases,
         selectedModelCompaction: runtime?.selectedModelCompaction, isGatewayThread: thread => this.isGatewayThread(thread),
         isActive: id => engine.active.has(id), request: (method, params) => engine.connection.request(method, params) });

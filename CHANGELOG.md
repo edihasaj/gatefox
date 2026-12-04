@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.5.2 — 2026-12-04
+
+- `gateway tunnel install` works on a Mac whose GateFox runs as the one unified service. The tunnel joins that service's plan and the running service starts it within 15 seconds, without a restart or a separate Login Item. Until now the command refused after consolidation, so the MacBooks could not reach Mission Runtime's shared MCP endpoint on the Studio. An older running service is refused before its plan changes, because a changed plan would hold back its live upgrades. See `docs/services-consolidation.md` and `docs/remote.md`. Thanks to Edi for asking for it.
+- MCP servers that read their key from an environment variable (`bearer_token_env_var`, `env_http_headers`) now get it in gateway chats. The service runs with launchd's minimal environment, so Zapfeed connected without `ZAPFEED_API_KEY`. Each engine receives only the variables its MCP servers name, from the service or the user's login session. See `docs/mcp-credentials.md`.
+
 ## 2.5.1 — 2026-12-04
 
 - Gemini accounts on the Antigravity CLI can be signed in from the Mac you are using: `gatefox login gemini --host SERVER` opens the Google link here, asks for the code the page shows in this terminal, and sends it to the server's waiting sign-in over the same SSH connection. Until now the code had to be typed on the server. With `--account-email`, another Google account is refused and the previous login is kept. The account watch also keeps idle Antigravity logins alive: a token file untouched for three days gets `agy models`, which renews the Google token without spending model quota, and "Please sign in" from it flags the account. See `docs/account-watch.md`. Thanks to Edi for asking for it.
