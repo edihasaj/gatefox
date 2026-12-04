@@ -182,6 +182,12 @@ export interface GatewayConfig {
    * loopback endpoint for them. Off when absent. See docs/claude-desktop-direct.md#ssh-environments.
    */
   tailnetListener?: boolean;
+  /**
+   * This Mac is a headless server nobody watches (Studio, macbook-server). Nothing on it waits for a person: account
+   * alerts go only through the watchdog's remote alert push, never to the local screen, and a missing push URL is a
+   * watchdog warning. Per machine; `setup --from-host` never copies it. See docs/account-watch.md#unattended-servers.
+   */
+  unattended?: boolean;
   /** Explicit operator policy: persist trust for every selected or created Codex project folder. Off by default. */
   trustAllProjects?: boolean;
   /**
@@ -249,6 +255,7 @@ export function validateConfig(value: unknown, directory = process.cwd()): Gatew
   if (!Number.isInteger(config.port) || config.port < 0 || config.port > 65535) throw new Error("port must be 0 through 65535");
   if (config.clientOnly !== undefined && typeof config.clientOnly !== "boolean") throw new Error("clientOnly must be boolean");
   if (config.tailnetListener !== undefined && typeof config.tailnetListener !== "boolean") throw new Error("tailnetListener must be boolean");
+  if (config.unattended !== undefined && typeof config.unattended !== "boolean") throw new Error("unattended must be boolean");
   if (config.tailnetListener === true && config.clientOnly) throw new Error("tailnetListener needs a local inference server; a remote client configuration has none");
   if (config.trustAllProjects !== undefined && typeof config.trustAllProjects !== "boolean") throw new Error("trustAllProjects must be boolean");
   if (config.midTurnModelSwitch !== undefined && typeof config.midTurnModelSwitch !== "boolean") throw new Error("midTurnModelSwitch must be boolean");
@@ -397,6 +404,7 @@ export function validateConfig(value: unknown, directory = process.cwd()): Gatew
   return { version: 1, port: config.port, stateDirectory, providers,
     maxConcurrent: config.maxConcurrent || 4, timeoutMs: config.timeoutMs || 600000, ...(config.clientOnly ? { clientOnly: true } : {}), ...(accountEngines ? { accountEngines } : {}),
     ...(config.tailnetListener === true ? { tailnetListener: true } : {}),
+    ...(config.unattended === true ? { unattended: true } : {}),
     ...(config.trustAllProjects === undefined ? {} : { trustAllProjects: config.trustAllProjects }),
     ...(config.midTurnModelSwitch === true ? { midTurnModelSwitch: true } : {}),
     ...(config.chatIdentity ? { chatIdentity: config.chatIdentity } : {}), ...(nativeModelPicker ? { nativeModelPicker } : {}),

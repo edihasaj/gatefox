@@ -148,3 +148,16 @@ test("Claude: recent logins are left alone, idle or flagged ones are pinged when
     assert.deepEqual(await check(true), { state: "unknown", reason: "keychain_locked" });
   } finally { await f.done(); }
 });
+
+test("an unattended server never posts on its own screen; the watchdog push carries the alert", async () => {
+  const f = await fixture();
+  try {
+    await writePrivateJson(f.path, { ...f.config, unattended: true });
+    const h = harness(f.path, [lost()]);
+    await h.watch.tick();
+    assert.deepEqual(h.notified, [], "no local notification on a headless Mac");
+    const record = (await readAccountRecords(f.config))["claude-2"];
+    assert.equal(record.state, "login_needed");
+    assert.ok(record.notifiedAt, "the push is the notification, so the daily repeat still applies");
+  } finally { await f.done(); }
+});

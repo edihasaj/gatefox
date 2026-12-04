@@ -79,7 +79,9 @@ export class AccountWatch {
     const due = state === "login_needed" && (changed || !before?.notifiedAt || now - Date.parse(before.notifiedAt) >= renotifyMs);
     const next: AccountRecord = { state, reason, since: changed || !before ? new Date(now).toISOString() : before.since,
       ...(state === "login_needed" ? { suspect: true, ...(before?.notifiedAt && !changed ? { notifiedAt: before.notifiedAt } : {}) } : {}) };
-    if (due) {
+    // A headless server alerts only through the watchdog push (see account-watch/health.ts); nobody sees its screen.
+    if (due && config.unattended) next.notifiedAt = new Date(now).toISOString();
+    else if (due) {
       try { await (this.deps.notify ?? notifySignInNeeded)(provider, reason); next.notifiedAt = new Date(now).toISOString(); }
       catch { telemetry("account_watch_notify_failed", { provider: provider.id }); }
     }
