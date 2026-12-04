@@ -192,8 +192,16 @@ running process's previous deadline.
 
 ## Tunnel and native registration
 
-After consolidation, `gateway tunnel install` and `gateway native uninstall` refuse
-changes that would create competing jobs. `gateway native install` installs no job
+After consolidation, `gateway tunnel install` adds the tunnel to the unified plan
+instead of creating its own LaunchAgent. The running service checks its plan every
+15 seconds and starts a tunnel that is the plan's only change in place, with no
+restart (`addedTunnels` in `src/service-plan-tunnels.ts`); every other plan change
+still applies at the next service restart. A service that predates this (its
+status lacks `planTunnelAdds`) is refused before the plan changes: it would keep
+refusing live upgrades while its plan differs from the one on disk. Update it
+first. The command refuses a local port that is already in use, backs the plan up
+in `service-backups/`, and treats a repeat with the same endpoint as done.
+`gateway native uninstall` still refuses changes that would create competing jobs. `gateway native install` installs no job
 either: it only registers the relay the service already runs, for a relay slot that
 waits as `not_registered`. It uses the plan's own relay binary, relay home, native
 home and app CLI, refuses while ChatGPT is open, runs the relay's `--check` and
