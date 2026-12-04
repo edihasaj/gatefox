@@ -37,6 +37,20 @@ only to your own devices. The main Mac must stay awake and reachable.
 Model selection stays on the main Mac: run `gateway discover … --load` there, and
 every client sees the change.
 
+## Reach another Mac's loopback service
+
+The same tunnel carries any service the main Mac serves only on loopback. For
+example, Mission Runtime's shared MCP endpoint on the Mac Studio:
+
+```sh
+gateway tunnel install --tunnel-id mission-runtime --host studio --port 4317 --remote-port 4317
+```
+
+On a Mac whose GateFox runs as the one unified service, the tunnel joins that
+service and starts within seconds; nothing restarts and no Login Item appears.
+`gateway tunnel uninstall --tunnel-id mission-runtime` removes it at the next
+service restart.
+
 ## Work on another Mac over SSH
 
 In both apps the chat stays in this Mac's window, while files, the terminal and tools

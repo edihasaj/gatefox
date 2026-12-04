@@ -224,7 +224,7 @@ test("a forward whose local port cannot be identified is refused instead of pass
   }
 });
 
-test("gateway tunnel uninstall edits the unified plan end to end on any platform and install still refuses it", async () => {
+test("gateway tunnel uninstall edits the unified plan end to end on any platform, and install refuses a service that cannot start added tunnels", async () => {
   const f = await fixture({ active: 0, status: "ok" }); const original = Object.getOwnPropertyDescriptor(process, "platform")!;
   Object.defineProperty(process, "platform", { value: "darwin" });
   try {
@@ -235,7 +235,7 @@ test("gateway tunnel uninstall edits the unified plan end to end on any platform
     assert.equal(result.tunnel, "spark"); assert.equal(result.removed, true);
     assert.equal(result.appliesAt, "next service restart");
     assert.deepEqual(ids((await readServicePlan(f.state))!), ["inference", "desktop", "tunnel-studio"]);
-    await assert.rejects(macTunnel("install", { id: "spark", host: "qwen-spark", port: 18301, remotePort: 18300 }, f.state), /Tunnels are owned by the unified service/);
+    await assert.rejects(macTunnel("install", { id: "spark", host: "qwen-spark", port: 18301, remotePort: 18300 }, f.state), /update GateFox on this Mac/);
   } finally { Object.defineProperty(process, "platform", original); await f.stop(); }
 });
 
