@@ -161,3 +161,17 @@ test("an unattended server never posts on its own screen; the watchdog push carr
     assert.ok(record.notifiedAt, "the push is the notification, so the daily repeat still applies");
   } finally { await f.done(); }
 });
+
+test("Gemini through Antigravity is checked by its own token file, not the Gemini CLI's", async () => {
+  const f = await fixture();
+  try {
+    const { antigravityTokenFile } = await import("../providers/antigravity-home.js");
+    const home = join(f.directory, "gemini-home");
+    const provider = { id: "gemini", type: "gemini-subscription", geminiCli: "antigravity", geminiHome: home, models: {} } as ProviderConfig;
+    assert.deepEqual(await checkAccount(f.config, provider, { awake: true, suspect: false }), { state: "login_needed", reason: "no_login" });
+    await writePrivateJson(antigravityTokenFile(home), { token: { access_token: "a", refresh_token: "r", token_type: "Bearer", expiry: "2026-12-05T00:00:00Z" } });
+    assert.deepEqual(await checkAccount(f.config, provider, { awake: true, suspect: false }), { state: "ok", reason: "present" });
+    // The same file means nothing to a Gemini CLI account.
+    assert.equal((await checkAccount(f.config, { ...provider, geminiCli: undefined }, { awake: true, suspect: false })).state, "login_needed");
+  } finally { await f.done(); }
+});
