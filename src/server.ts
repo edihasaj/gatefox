@@ -39,6 +39,7 @@ import { ProviderPoolPins } from "./provider-pool-pins.js";
 import { tolerateResetSockets } from "./reset-sockets.js";
 import { ProviderUsageStore } from "./provider-usage.js";
 import { ObservedContextWindows } from "./model-refresh.js";
+import { accountSignal, definiteSignInFailure } from "./account-watch/watch.js";
 import { telemetry } from "./telemetry.js";
 import { flushRecords, gatewayMarkedId, recordUsage, usageLedgerMarks, type LedgerStatus } from "./usage-ledger.js";
 import { releaseState } from "./self-update.js";
@@ -424,6 +425,7 @@ export async function createGatewayHandler(config: GatewayConfig, factory = crea
         ...(contextTokens ? { contextUsedTokens: contextTokens.used, contextMaximumTokens: contextTokens.maximum } : {}) });
       ledger("failed");
       const failure: GatewayFailure = { event: "request_failed", requestId, ...(providerId ? { providerId, model } : {}), durationMs: Date.now() - startedAt, code: known.code, status: known.status, ...(abortCause ? { abortCause } : {}) };
+      if (providerId && definiteSignInFailure(known)) accountSignal(providerId, "login_needed");
       if (providerId) availability.recordFailure(providerId, routedAs, known.code, typeof diagnostic.upstreamCode === "string" ? diagnostic.upstreamCode : undefined, typeof diagnostic.retryAfterMs === "number" ? diagnostic.retryAfterMs : undefined, abortCause);
       try { if (options.onFailure) options.onFailure(failure); else console.error(JSON.stringify(diagnostic)); } catch { /* Diagnostics never replace the request outcome. */ }
       return known;
@@ -596,6 +598,7 @@ export async function createGatewayHandler(config: GatewayConfig, factory = crea
         telemetry(events <= 1 && !tools ? "request_empty" : "request_completed", outcome());
         ledger(events <= 1 && !tools ? "empty" : "completed");
         if (providerId) availability.recordSuccess(providerId, routedAs);
+        if (providerId) accountSignal(providerId, "ok");
       }
       if (!res.destroyed) {
         if (controller.signal.aborted && res.writableNeedDrain) res.destroy();

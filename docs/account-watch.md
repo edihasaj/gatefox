@@ -1,0 +1,67 @@
+---
+summary: 'Keeping account sign-ins alive from the service, and the clickable notification when one is really lost.'
+read_when:
+  - An account says it needs sign-in, or a sign-in notification appeared
+  - Changing background token refresh, keep-alive checks or the gatefox:// account alert
+  - Adding a provider type that signs in
+---
+
+# Account sign-in watch
+
+The service keeps every subscription account signed in and tells you, on that
+Mac, when one cannot be kept. It runs inside the existing service tree; it never
+adds a LaunchAgent, Login Item or cron job.
+
+```
+every 30 minutes (first pass 2 minutes after start)
+  Codex, GateFox-owned login  untouched for 3 days → refresh once
+  Claude                      newer .credentials.json → moved into the Keychain
+                              access token expired 3+ days ago → one tiny Haiku turn
+  Grok, Gemini                sign-in present in GateFox's private home?
+  Copilot, API keys           no background signal; real requests only
+any real request              definite "sign in again" failure → flagged at once
+                              a later success → cleared
+```
+
+## When it may spend a token
+
+A Codex refresh token is single-use, and a refresh interrupted by sleep can lose
+it (see [login refresh](responses-guide-providers.md#codex-subscription-login-refresh)).
+The watch therefore refreshes only when the previous pass ran on schedule, so the
+Mac has been awake for a whole interval. A pass after sleep only reads. A Codex
+credential outside the gateway state, such as the native Codex login, is never
+refreshed from here, because its other holder rotates it too.
+
+Claude's CLI refreshes its own login whenever it runs. An account whose access
+token expired more than three days ago has not been used. The watch runs one
+Haiku turn with no tools, settings, MCP servers or session, so the CLI refreshes
+it. The same turn verifies an account a real request flagged. A healthy account
+in use never gets this turn.
+
+## What counts as lost
+
+Only a definite answer changes an account to "needs sign-in": a rejected Codex
+refresh, a missing login, or a Claude CLI reporting `login_unavailable`,
+`session_expired` or `credential_revoked`. Network failures, a locked Keychain, a
+generic upstream 401 and an unreadable answer are `unknown`. They never notify
+and are checked again next pass.
+
+State lives in `<state>/account-watch.json`: per account, `state`, `reason`,
+`since`, `notifiedAt` and `suspect`. No tokens, emails or paths. Changes are
+recorded as `account_watch` telemetry.
+
+## The notification
+
+When an account becomes "needs sign-in", the service runs
+`open -g -a GateFox.app "gatefox://account-alert?provider=ID&label=LABEL&reason=REASON"`.
+The app posts a macOS notification: "LABEL needs you to sign in again", with a
+**Sign In** action. The same account notifies again at most once a day while it
+stays lost, and a new loss after recovery notifies at once. Clicking it brings
+GateFox forward on **Connections** and starts that account's normal sign-in. For
+Claude, Codex, Grok and Gemini the browser sign-in saves the new login by itself.
+API accounts open Connections so you can replace the key.
+
+The first notification asks macOS for permission to show alerts. The URL accepts
+only an account ID of letters, digits, `.`, `_` and `-`; any other `gatefox://`
+URL is ignored. Development checkouts have no app beside their Node and record
+`account_watch_notify_failed` instead.

@@ -186,7 +186,7 @@ entry, which the service would keep using. Before it starts the CLI for an accou
 with an `authDirectory`, the service moves a newer `.credentials.json` into that
 entry and deletes the file; `gatefox login` says when this will happen. A locked
 Keychain leaves the file for the next attempt. Outcomes are recorded as
-`claude_keychain_adoption`. An exported `CLAUDE_CODE_OAUTH_TOKEN` is ignored by
+`claude_keychain_adoption`; the [account watch](account-watch.md) also runs it every 30 minutes. An exported `CLAUDE_CODE_OAUTH_TOKEN` is ignored by
 the service and by `doctor`, so test an account with that variable unset.
 
 Standard remains the default speed. Codex 2 discovery retains offered Fast tiers
