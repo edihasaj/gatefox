@@ -94,3 +94,29 @@ test("a saved chat untouched for well over the quiet time is judged by its read 
     f.host.resume();
   } finally { await f.clean(); }
 });
+
+test("an unreadable chat status holds a quiet move only for the unreadable limit, and a running turn still holds it", { timeout: 30000 }, async () => {
+  const saved = process.env.GATEWAY_UNREADABLE_QUIET_MS; process.env.GATEWAY_UNREADABLE_QUIET_MS = "300";
+  const f = await quietHost();
+  try {
+    const record = await f.control<ExecutionRecord>("execution/acquire", f.descriptor);
+    const chat = await f.chat(record.socketPath, "unreadable-chat");
+    await chat.turn({ status: "completed", completedAt: seconds(3_600_000) });
+    await chat.status({ type: "loading" });
+    assert.deepEqual(await f.host.prepareQuietStop!(60_000), { wait: "unreadable" }, "the first unreadable check waits");
+    await delay(350);
+    assert.deepEqual(await f.host.prepareQuietStop!(60_000), { loadedChats: 1 }, "past the limit the unreadable status no longer holds the move (2026-12-04)");
+    f.host.resume();
+    const other = await f.chat(record.socketPath, "running-chat");
+    await other.turn({ status: "inProgress" });
+    assert.deepEqual(await f.host.prepareQuietStop!(60_000), { wait: "running" }, "a readable running turn still holds it");
+    await other.turn({ status: "completed", completedAt: seconds(3_600_000) });
+    await chat.status({ type: "idle" });
+    assert.deepEqual(await f.host.prepareQuietStop!(60_000), { wait: "recent_turn" }, "a fully readable check starts the limit over; the turn just ended");
+    await chat.status({ type: "loading" });
+    assert.deepEqual(await f.host.prepareQuietStop!(60_000), { wait: "unreadable" }, "a new unreadable streak waits again");
+  } finally {
+    if (saved === undefined) delete process.env.GATEWAY_UNREADABLE_QUIET_MS; else process.env.GATEWAY_UNREADABLE_QUIET_MS = saved;
+    await f.clean();
+  }
+});

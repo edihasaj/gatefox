@@ -170,6 +170,22 @@ inference is busy, ends every running turn, and reports `restart: "interrupted"`
 the way out of a service that cannot find an idle moment while chats are refused
 (`gateway rollout` says `blocked: release_skew`); a release that forwards never needs it.
 
+Before launchd stops the old service, `--interrupt` reads that service's execution-host
+receipt and notes the engines (gateway generations and the shared native engine) its
+host had started. After the stop it ends any of them that outlived the service, which
+happens when launchd has to kill a service whose shutdown overran: `SIGTERM`, then
+`SIGKILL` after 5 seconds, only for a process whose start time still matches the
+receipt. It then writes the host folder's `kick` file so the new host starts at once.
+The result reports how many as `stoppedEngines`. In earlier releases such an engine kept the
+new host from starting ("An execution generation is still running") until it was
+stopped by hand, as on macbook-server on 4 December 2026. A plain `--force` never stops
+engines.
+
+The service publishes `service-status.json` every 5 seconds from the moment it starts.
+Earlier releases published it once and then only after every component had started, so
+on a heavily loaded Mac `gateway service status` showed a stale `starting` status with
+`statusCurrent: false` for minutes.
+
 `gateway service uninstall` explicitly stops all owned components
 and moves the plan and LaunchAgent to Trash. Provider credentials remain. A job
 launchd has already dropped (`launchctl bootout` reporting `3: No such process`)

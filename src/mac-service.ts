@@ -1,3 +1,4 @@
+import { recordServiceEngines, stopOrphanedEngines, type RecordedEngine } from "./service-restart-engines.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { readFile, mkdir, writeFile, rename, unlink } from "node:fs/promises";
@@ -191,6 +192,10 @@ export interface UnifiedRestartTools {
   now(): number;
   /** Whether the saved configuration is now client-only; the maintenance window then skips its inference probe. */
   configuredClientOnly?: boolean;
+  /** Before an interrupting restart: the engines the running service's execution host had started. */
+  recordEngines?(pid: number): Promise<RecordedEngine[]>;
+  /** After the old service stopped: stops those that outlived it, returning how many (see service-restart-engines.ts). */
+  stopEngines?(engines: RecordedEngine[]): Promise<number>;
 }
 export const restartBlocks = {
   desktop: "Finish local and remote chats, then quit ChatGPT normally before restarting the gateway service",
@@ -230,8 +235,11 @@ export async function restartUnifiedService(plan: ServicePlan, pid: number, forc
     }
   };
   if (force) {
+    // Only an interruption ends running turns by intent, so only it stops engines the old service left behind.
+    const engines = interrupt ? await tools.recordEngines?.(pid).catch(() => []) ?? [] : [];
     await tools.kickstart();
-    if (await moved(60000, 500)) return { ...await tools.finish(), restart: interrupt ? "interrupted" : "forced" };
+    const stoppedEngines = engines.length ? await tools.stopEngines?.(engines).catch(() => 0) ?? 0 : 0;
+    if (await moved(60000, 500)) return { ...await tools.finish(), restart: interrupt ? "interrupted" : "forced", ...(stoppedEngines ? { stoppedEngines } : {}) };
     throw new Error("The gateway service was stopped but has not started again yet; inspect gateway service status");
   }
   tools.signal(pid);
@@ -297,6 +305,8 @@ async function serviceOperation(action: string | undefined, configPath: string, 
         wait: ms => delay(ms),
         now: () => performance.now(),
         configuredClientOnly: configured.clientOnly === true,
+        recordEngines: servicePid => recordServiceEngines(servicePid),
+        stopEngines: engines => stopOrphanedEngines(engines),
       }, interrupt);
     }
     if (!current.installed) { await exec("/bin/launchctl", ["enable", target]); await exec("/bin/launchctl", ["bootstrap", domain, path]); }
