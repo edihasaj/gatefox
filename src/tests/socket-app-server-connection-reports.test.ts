@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 import WebSocket, { WebSocketServer } from "ws";
-import { AppServerExitedError, ClientDisconnectedError, EngineUnavailableError, clientDeparted, type Message } from "../app-server-connection.js";
+import { AppServerExitedError, ClientDisconnectedError, EngineUnavailableError, RequestTimeoutError, clientDeparted, type Message } from "../app-server-connection.js";
 import { operationalStartFailure } from "../shim-session.js";
 import { SocketAppServerConnection } from "../socket-app-server-connection.js";
 import { startErrorReports } from "../error-report.js";
@@ -182,5 +182,38 @@ test("a client that left before a message reached it is not reported; any other 
     assert.deepEqual(sink.reports.map(report => [report.where, report.value]), [["engine_message", "forwarding broke"]]);
     assert.equal(clientDeparted(Object.assign(new Error("x"), { code: "ERR_STREAM_DESTROYED" })), true);
     assert.equal(clientDeparted(new Error("Unix client disconnected")), false, "only the typed error or a broken-pipe code counts");
+  } finally { connection.stop(); await connection.exited; await f.close(); await sink.close(); }
+});
+
+// HARNESS-GATEWAY-6 and -18: one engine connection that stopped answering left every request on it waiting for the same
+// limit, and each timeout was reported at the request site: 44 exceptions in one second from a single adapter.
+test("requests that time out together on one connection report one exception and each fail with the same text", { skip: process.platform === "win32", timeout: 30000 }, async () => {
+  const sink = await collector();
+  const f = await engine(() => {});
+  const connection = new SocketAppServerConnection(f.path, async () => {});
+  try {
+    const methods = ["thread/attachment/list", "thread/read", "thread/queue/list", "thread/attachment/list"];
+    const failures = await Promise.all(methods.map(method => connection.request(method, {}, 150).then(() => undefined, (failure: unknown) => failure)));
+    for (const failure of failures) {
+      assert.ok(failure instanceof RequestTimeoutError, String(failure));
+      assert.equal((failure as Error).message, "Codex app-server request timed out", "clients see the same text");
+      assert.equal(rpcRejection("thread/read", failure), "engine_timeout");
+      assert.equal(operationalStartFailure(failure), true, "an adapter start does not report it a second time");
+    }
+    await sink.settle();
+    assert.equal(sink.reports.length, 1, JSON.stringify(sink.reports));
+    assert.deepEqual([sink.reports[0].where, sink.reports[0].value], ["engine_timeout", "Codex app-server request timed out"]);
+  } finally { connection.stop(); await connection.exited; await f.close(); await sink.close(); }
+});
+
+test("a request that is answered in time reports nothing, and a lost connection is still not a timeout", { skip: process.platform === "win32", timeout: 30000 }, async () => {
+  const sink = await collector();
+  const f = await engine(peer => peer.socket.send(JSON.stringify({ id: peer.message.id, result: {} })));
+  const connection = new SocketAppServerConnection(f.path, async () => {});
+  try {
+    await connection.request("thread/read", {}, 5000);
+    await sink.settle();
+    assert.deepEqual(sink.reports, []);
+    assert.equal(new AppServerExitedError("Codex app-server socket closed") instanceof RequestTimeoutError, false);
   } finally { connection.stop(); await connection.exited; await f.close(); await sink.close(); }
 });

@@ -3,7 +3,7 @@ import type { GatewayConfig } from "./config.js";
 import { AppServerRouter, AppServerRoutingError, inheritsParentSettings } from "./app-server-router.js";
 import { AppServerBackends } from "./app-server-backends.js";
 import { DesktopCatalog } from "./desktop-catalog.js";
-import { AppServerExitedError, EngineUnavailableError, isId, jsonLines, object, type Message } from "./app-server-connection.js";
+import { AppServerExitedError, EngineUnavailableError, RequestTimeoutError, isId, jsonLines, object, type Message } from "./app-server-connection.js";
 import { NativeControl, NativeControlTimeoutError, NativeRelayOfflineError } from "./native-control.js";
 import { readNativePickerPreferences } from "./native-picker-preferences.js";
 import { TurnTelemetry, errorClass } from "./turn-telemetry.js";
@@ -27,6 +27,8 @@ export function operationalStartFailure(error: unknown): boolean {
   if (error instanceof SharedDiscoveryCancelledError) return true;
   // An engine socket that is missing, refused or reset is a restarting engine, whatever text the connection used.
   if (error instanceof EngineUnavailableError) return true;
+  // An engine that never answered its start request was already reported once by its connection.
+  if (error instanceof RequestTimeoutError) return true;
   const message = error instanceof Error ? error.message : "";
   return message === "Shared executor discovery was cancelled"
     || /unavailable|ownership|quiescing|startup settings differ|retry after|is closing|ENOENT|ECONNREFUSED|ECONNRESET/i.test(message);
@@ -169,7 +171,7 @@ export async function shimSession(executable: string, args: string[], config: Ga
           const offlineStatusPoll = message.method === "remoteControl/status/read" && error instanceof NativeRelayOfflineError;
           // NativeControl reports a wedged relay once per connection, so a timed-out poll is not reported again here.
           const wedgedRelay = error instanceof NativeControlTimeoutError;
-          if (failure.code === undefined && !routing && !offlineStatusPoll && !wedgedRelay && !(error instanceof AppServerExitedError)) reportException(failure, `rpc:${message.method}`);
+          if (failure.code === undefined && !routing && !offlineStatusPoll && !wedgedRelay && !(error instanceof AppServerExitedError) && !(error instanceof RequestTimeoutError)) reportException(failure, `rpc:${message.method}`);
           telemetry("rpc_error", { method: message.method, code: failure.code || -32603, ...(routing ? { reason: failure.message } : { errorClass: errorClass(failure.message) }),
             rejection: rpcRejection(String(message.method), failure, routing) });
           return answer({ id: message.id, error: { code: failure.code || -32603, message: failure.message, ...(failure.data === undefined ? {} : { data: failure.data }) } });
