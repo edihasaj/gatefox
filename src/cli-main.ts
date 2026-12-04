@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createInterface } from "node:readline";
 import { forwardPastedCallback } from "./login-paste.js";
 import { accountEmail } from "./availability/quota.js";
 import { remoteLogin, serveRemoteLogin, type RemoteLoginEvent } from "./remote-login.js";
@@ -320,8 +321,12 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     const provider = config.providers.find(p => p.id === id);
     if (provider && values.remote) {
       const emit = (event: RemoteLoginEvent) => process.stdout.write(JSON.stringify(event) + "\n");
-      try { await serveRemoteLogin(provider, values["account-email"], emit); }
+      // The laptop sends a pasted code as one line on this command's stdin; nothing else is read from it.
+      const lines = createInterface({ input: process.stdin }); const firstLine = new Promise<string>(resolve => lines.once("line", resolve));
+      const readCode = async () => { try { return await firstLine; } finally { lines.close(); } };
+      try { await serveRemoteLogin(provider, values["account-email"], emit, undefined, readCode); }
       catch (error) { emit({ event: "error", message: error instanceof Error ? error.message : "Sign-in failed" }); process.exitCode = 1; }
+      finally { lines.close(); }
       return;
     }
     if (!provider) throw new Error("login requires a configured provider ID");

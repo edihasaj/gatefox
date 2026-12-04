@@ -170,8 +170,26 @@ test("Gemini through Antigravity is checked by its own token file, not the Gemin
     const provider = { id: "gemini", type: "gemini-subscription", geminiCli: "antigravity", geminiHome: home, models: {} } as ProviderConfig;
     assert.deepEqual(await checkAccount(f.config, provider, { awake: true, suspect: false }), { state: "login_needed", reason: "no_login" });
     await writePrivateJson(antigravityTokenFile(home), { token: { access_token: "a", refresh_token: "r", token_type: "Bearer", expiry: "2026-12-05T00:00:00Z" } });
-    assert.deepEqual(await checkAccount(f.config, provider, { awake: true, suspect: false }), { state: "ok", reason: "present" });
+    assert.deepEqual(await checkAccount(f.config, provider, { awake: true, suspect: false }), { state: "ok", reason: "recent" });
     // The same file means nothing to a Gemini CLI account.
     assert.equal((await checkAccount(f.config, { ...provider, geminiCli: undefined }, { awake: true, suspect: false })).state, "login_needed");
+  } finally { await f.done(); }
+});
+
+test("Antigravity Gemini: a recent login is left alone, an idle or flagged one gets the free models call when awake", async () => {
+  const f = await fixture();
+  try {
+    const { antigravityTokenFile } = await import("../providers/antigravity-home.js");
+    const home = join(f.directory, "gemini-home"); const file = antigravityTokenFile(home);
+    await writePrivateJson(file, { token: { access_token: "a", refresh_token: "r", token_type: "Bearer", expiry: "2026-12-05T00:00:00Z" } });
+    const provider = { id: "gemini", type: "gemini-subscription", geminiCli: "antigravity", geminiHome: home, models: {} } as ProviderConfig;
+    let pings = 0; const pingGemini = async (): Promise<AccountCheck> => { pings++; return { state: "ok", reason: "ping" }; };
+    const check = (awake: boolean, suspect = false) => checkAccount(f.config, provider, { awake, suspect, pingGemini });
+    assert.deepEqual(await check(true), { state: "ok", reason: "recent" });
+    assert.deepEqual(await check(true, true), { state: "ok", reason: "ping" }, "a flagged account is verified");
+    const old = (Date.now() - idleKeepAliveMs - 60_000) / 1000; await utimes(file, old, old);
+    assert.deepEqual(await check(false), { state: "unknown", reason: "waiting_for_awake" });
+    assert.deepEqual(await check(true), { state: "ok", reason: "ping" });
+    assert.equal(pings, 2);
   } finally { await f.done(); }
 });

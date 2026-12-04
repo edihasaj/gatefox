@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { constants } from "node:fs";
-import { access, chmod, lstat, mkdir, readFile, writeFile } from "node:fs/promises";
+import { access, chmod, lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { withPrivateFileLock } from "../private-file-lock.js";
@@ -152,4 +152,55 @@ export async function antigravityLogin(home: string): Promise<void> {
     child.once("exit", code => code === 0 ? resolve() : reject(new Error("Antigravity sign-in did not complete")));
   });
   if (!await hasAntigravityLogin(home)) throw new Error("Antigravity sign-in did not save a usable token");
+}
+
+export interface PipedAntigravityLogin {
+  /** The Google sign-in link `agy` printed. */
+  onUrl: (url: string) => void | Promise<void>;
+  /** The authorization code (or landing-page URL) the browser showed, from wherever the user pastes it. */
+  code: () => Promise<string>;
+  signal?: AbortSignal;
+  /** Only this Google account is kept; another one is undone by restoring the previous login. */
+  expectedEmail?: string;
+}
+
+/**
+ * The same `agy acp --login`, driven through pipes instead of a terminal, so the code can come from another Mac.
+ * Returns the account email `agy` reports. A different account than `expectedEmail` puts the previous login back.
+ */
+export async function antigravityLoginPiped(home: string, options: PipedAntigravityLogin): Promise<string | undefined> {
+  await ensureAntigravityHome(home, { requireLogin: false });
+  await provisionStubKeychain(home);
+  const tokenFile = antigravityTokenFile(home);
+  const previous = await readFile(tokenFile, "utf8").catch(() => undefined);
+  const child = spawn(await antigravityCommand(), ["acp", "--login", "--disable-telemetry"], { cwd: home, env: antigravityEnv(home), stdio: ["pipe", "pipe", "pipe"] });
+  const abort = () => child.kill("SIGTERM"); options.signal?.addEventListener("abort", abort, { once: true });
+  const timer = setTimeout(abort, 15 * 60_000);
+  let output = ""; let asked = false; let failure: unknown;
+  const exited = new Promise<number | null>((resolve, reject) => { child.once("error", reject); child.once("close", code => resolve(code)); });
+  const read = (chunk: Buffer) => {
+    if (output.length < 64 * 1024) output += chunk.toString("utf8");
+    const url = /https:\/\/accounts\.google\.com\/\S+/.exec(output)?.[0];
+    if (asked || !url || !/paste/i.test(output)) return;
+    asked = true;
+    void (async () => {
+      await options.onUrl(url);
+      const code = (await options.code()).trim();
+      if (!code || code.length > 4096 || /[\r\n]/.test(code)) throw new Error("The pasted code is empty or not one line");
+      child.stdin.write(`${code}\n`);
+    })().catch(error => { failure = error; child.kill("SIGTERM"); });
+  };
+  child.stdout.on("data", read); child.stderr.on("data", read);
+  try {
+    const code = await exited;
+    if (failure) throw failure;
+    if (code !== 0 || !await hasAntigravityLogin(home)) throw new Error("Antigravity sign-in did not complete");
+  } finally { clearTimeout(timer); options.signal?.removeEventListener("abort", abort); child.stdin.destroy(); }
+  const email = /Logged in as ([^\s]+@[^\s]+?)\.?\s/.exec(`${output} `)?.[1];
+  const expected = options.expectedEmail?.toLowerCase();
+  if (expected && email?.toLowerCase() !== expected) {
+    if (previous === undefined) await rm(tokenFile, { force: true }); else await writeFile(tokenFile, previous, { mode: 0o600 });
+    throw new Error(`Gemini signed in as ${email ?? "an unknown account"}, not ${expected}; the previous login was kept. Sign in again with ${expected}.`);
+  }
+  return email;
 }
