@@ -5,7 +5,7 @@ import { PassThrough } from "node:stream";
 import { mkdtemp, readFile, rm, writeFile, chmod } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { callbackPort, remoteLogin, remoteLoginCommand, serveRemoteLogin, type RemoteLoginEvent } from "../remote-login.js";
+import { callbackPort, googleSignInLink, remoteLogin, remoteLoginCommand, serveRemoteLogin, type RemoteLoginEvent } from "../remote-login.js";
 import { accountFindings } from "../account-watch/health.js";
 import type { ProviderConfig } from "../config.js";
 
@@ -31,15 +31,17 @@ test("the server command carries only validated values", () => {
 /** A scripted `ssh`: the first call is the server sign-in, later calls are tunnels. */
 function fakeSsh(lines: RemoteLoginEvent[]) {
   const calls: string[][] = []; const killed: string[] = [];
+  const written: string[] = [];
   const spawn = ((command: string, args: string[]) => {
     calls.push([command, ...args]);
-    const child = new EventEmitter() as EventEmitter & { stdout: PassThrough; stderr: PassThrough; exitCode: number | null; kill: () => void };
+    const child = new EventEmitter() as EventEmitter & { stdin: PassThrough; stdout: PassThrough; stderr: PassThrough; exitCode: number | null; kill: () => void };
+    child.stdin = new PassThrough(); child.stdin.on("data", chunk => written.push(String(chunk)));
     child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.exitCode = null;
     child.kill = () => { killed.push(args.includes("-N") ? "tunnel" : "remote"); };
     if (calls.length === 1) setImmediate(() => { for (const line of lines) child.stdout.write(JSON.stringify(line) + "\n"); child.stdout.end(); });
     return child;
   }) as never;
-  return { spawn, calls, killed };
+  return { spawn, calls, killed, written };
 }
 
 test("the laptop forwards the callback port, opens the link and reports the account", async () => {
@@ -114,4 +116,73 @@ test("an unattended server without a push URL warns, because its alerts would re
   files["/s/alert-push-url"] = "https://kuma.example/api/push/x";
   assert.deepEqual(await accountFindings("/s", async path => files[path] ?? "", true), []);
   assert.deepEqual(await accountFindings("/s", async () => "", false), []);
+});
+
+const google = "https://accounts.google.com/o/oauth2/auth?client_id=x&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback&state=s";
+
+test("only a Google OAuth link is opened for a pasted code", () => {
+  assert.equal(googleSignInLink(google), true);
+  assert.equal(googleSignInLink("https://accounts.google.com.evil.example/o/oauth2/auth"), false);
+  assert.equal(googleSignInLink("http://accounts.google.com/o/oauth2/auth"), false);
+  assert.equal(googleSignInLink("https://accounts.google.com/signin"), false);
+});
+
+test("Gemini over --host: the laptop opens the link, asks for the code here and sends it to the server without a tunnel", async () => {
+  const opened: string[] = [];
+  const ssh = fakeSsh([{ event: "paste", url: google }, { event: "done", email: "edihasaj@gmail.com" }]);
+  const email = await remoteLogin("macbook-server", "gemini", undefined, { spawn: ssh.spawn, openUrl: async url => { opened.push(url); },
+    waitForPort: async () => true, log: () => {}, askCode: async () => "  4/0Abc-code  " });
+  assert.equal(email, "edihasaj@gmail.com");
+  assert.deepEqual(opened, [google]);
+  assert.deepEqual(ssh.written, ["4/0Abc-code\n"]);
+  assert.equal(ssh.calls.length, 1, "no tunnel for a pasted code");
+});
+
+test("a foreign paste link or a multi-line code is refused before anything is sent", async () => {
+  const deps = (lines: RemoteLoginEvent[], code = "x") => ({ spawn: fakeSsh(lines).spawn, openUrl: async () => {}, waitForPort: async () => true, log: () => {}, askCode: async () => code });
+  await assert.rejects(remoteLogin("macbook-server", "gemini", undefined, deps([{ event: "paste", url: "https://evil.example/o/oauth2/" }])), /unexpected sign-in link/);
+  await assert.rejects(remoteLogin("macbook-server", "gemini", undefined, deps([{ event: "paste", url: google }], "a\nb")), /not one line/);
+});
+
+/** A fake `agy`: `acp --login` prints a Google link, reads one line and signs in as the account in ./email when the code is right. */
+test("the server half drives agy through pipes and keeps the previous login when the account is wrong", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "gateway-remote-gemini-test-"));
+  const saved = { PATH: process.env.PATH };
+  try {
+    const { mkdir } = await import("node:fs/promises"); const bin = join(directory, "bin"); await mkdir(bin);
+    await writeFile(join(bin, "agy"), `#!/bin/sh
+if [ "$1 $2" = "acp --login" ]; then
+  echo "Open this link in a browser to log in with Google:"
+  echo "  ${google}"
+  printf "Then paste the authorization code, or the full URL of the page you land on, and press Enter: "
+  read code
+  [ "$code" = "4/good" ] || { echo "couldn't log in: invalid_grant"; exit 1; }
+  mkdir -p "$HOME/.gemini/antigravity-cli"
+  printf '{"token":{"access_token":"new","refresh_token":"r"}}' > "$HOME/.gemini/antigravity-cli/antigravity-oauth-token"
+  echo "Logged in as $(cat "${directory}/email")."
+  exit 0
+fi
+exit 1
+`);
+    await chmod(join(bin, "agy"), 0o755);
+    process.env.PATH = `${bin}${delimiter}${process.env.PATH}`;
+    const home = join(directory, "gemini-home");
+    const provider = { id: "gemini", type: "gemini-subscription", geminiCli: "antigravity", geminiHome: home, models: {} } as ProviderConfig;
+    // GateFox gives agy a stripped environment, so the fake reads the account from a file.
+    await writeFile(join(directory, "email"), "edihasaj@gmail.com");
+    const events: RemoteLoginEvent[] = [];
+    await serveRemoteLogin(provider, "edihasaj@gmail.com", event => events.push(event), undefined, async () => "4/good");
+    assert.deepEqual(events, [{ event: "paste", url: google }, { event: "done", email: "edihasaj@gmail.com" }]);
+    const { antigravityTokenFile } = await import("../providers/antigravity-home.js");
+    const before = await readFile(antigravityTokenFile(home), "utf8");
+    await writeFile(join(directory, "email"), "someone@else.example");
+    await assert.rejects(serveRemoteLogin(provider, "edihasaj@gmail.com", () => {}, undefined, async () => "4/good"), /not edihasaj@gmail.com; the previous login was kept/);
+    assert.equal(await readFile(antigravityTokenFile(home), "utf8"), before);
+    await assert.rejects(serveRemoteLogin(provider, undefined, () => {}, undefined, async () => "4/wrong"), /did not complete/);
+  } finally {
+    process.env.PATH = saved.PATH;
+    // The stub Keychain the sign-in provisions is read-only on purpose.
+    (await import("node:child_process")).execFileSync("chmod", ["-R", "u+w", directory]);
+    await rm(directory, { recursive: true, force: true });
+  }
 });
