@@ -7,6 +7,7 @@ import { once } from 'node:events';
 import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
 import { connect } from 'node:net';
+import { availableParallelism, loadavg } from 'node:os';
 import { mkdir, mkdtemp, readFile, readdir, readlink, lstat, unlink, realpath, writeFile, access, rm } from 'node:fs/promises';
 import { resolve, join, dirname, basename } from 'node:path';
 import { homedir } from 'node:os';
@@ -110,12 +111,17 @@ let phase = 'setup', failedPhase, responseTier = 'priority';
 const save = async row => {
   results.push(row);
   await writeFile(join(root, 'result.json'), JSON.stringify({ checkedAt: new Date().toISOString(), sdkVersion, gateway, failedPhase,
-    primaryConfigRead: false, primaryConfigWritten: false, nativeAuthCopied: false, paidInferenceRequests: 0, results, requestedTiers: wire, returnedTiers: returned }, null, 2) + '\n', { mode: 0o600 });
+    patience: Math.round(patience * 10) / 10, primaryConfigRead: false, primaryConfigWritten: false, nativeAuthCopied: false, paidInferenceRequests: 0, results, requestedTiers: wire, returnedTiers: returned }, null, 2) + '\n', { mode: 0o600 });
   console.log(JSON.stringify(row));
 };
 function command(args, extra = {}) { if (closing) throw Error('Fixture is closing'); return spawn(gateway.endsWith('.js') ? process.execPath : gateway,
   gateway.endsWith('.js') ? [gateway, ...args] : args, { env, stdio: ['ignore', 'ignore', 'ignore'], detached: true, ...extra }); }
-async function until(check, label, timeout = 15000) {
+// A loaded Mac starts processes slowly, not wrongly: macbook-server runs CI at a load of 100+ on 12 cores, where the
+// executor host took 23 s and every 15 s wait failed. Each wait scales with load per core, up to 8x (2 minutes);
+// a stack that never answers still fails, just later, and the watchdog's 10-minute cap still bounds the whole run.
+const patience = Math.min(8, Math.max(1, loadavg()[0] / availableParallelism()));
+const waitMs = Math.round(15000 * patience);
+async function until(check, label, timeout = waitMs) {
   const end = Date.now() + timeout;
   while (Date.now() < end) { const value = await check(); if (value) return value; await delay(25); }
   throw Error(label + ' timed out');
@@ -136,7 +142,7 @@ await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve)); servers.
 const reservation = createServer(); await new Promise(resolve => reservation.listen(0, '127.0.0.1', resolve));
 const servePort = reservation.address().port; await new Promise(resolve => reservation.close(resolve));
 const serverConfig = join(run, 'server.json'), state = join(run, 'state');
-await writeFile(serverConfig, JSON.stringify({ version: 1, port: servePort, stateDirectory: state, timeoutMs: 15000,
+await writeFile(serverConfig, JSON.stringify({ version: 1, port: servePort, stateDirectory: state, timeoutMs: waitMs,
   providers: [{ id: 'fixture', type: 'responses-api', baseUrl: 'http://127.0.0.1:' + upstream.address().port, apiKeyEnv: 'GATEWAY_FAST_FIXTURE_KEY',
     models: { 'fixture/fast': 'mock-fast-model' }, modelMetadata: { 'fixture/fast': { contextWindow: 32768, reasoningEfforts: ['low'],
       additionalSpeedTiers: ['fast'], serviceTiers: [{ id: 'priority', name: 'Fast', description: 'Priority routing' }], defaultServiceTier: null } } }] }), { mode: 0o600 });
@@ -154,7 +160,7 @@ function clientTransport(child, websocket) {
   const lines = websocket ? undefined : createInterface({ input: child.stdout });
   if (websocket) websocket.on('message', data => receive(data.toString())); else lines.on('line', receive);
   const rpc = (method, params = {}) => new Promise((resolve, reject) => {
-    const id = ++sequence, timer = setTimeout(() => { pending.delete(id); reject(Error(method + ' timed out')); }, 15000);
+    const id = ++sequence, timer = setTimeout(() => { pending.delete(id); reject(Error(method + ' timed out')); }, waitMs);
     pending.set(id, { resolve, reject, timer, method }); send({ id, method, params });
   });
   const client = { events, rpc, send, close: async () => {
@@ -234,7 +240,7 @@ try {
       const child = spawn(sdk, ['app-server', 'proxy'], { env: { ...env, CODEX_HOME: proxyHome }, cwd: work, stdio: ['pipe', 'pipe', 'ignore'], detached: true }); owned.add(child);
       const pipe = Duplex.from({ readable: child.stdout, writable: child.stdin });
       const websocket = new WebSocket('ws://codex-app-server/rpc', { createConnection: () => pipe });
-      await once(websocket, 'open', { signal: AbortSignal.timeout(15000) }); client = clientTransport(child, websocket);
+      await once(websocket, 'open', { signal: AbortSignal.timeout(waitMs) }); client = clientTransport(child, websocket);
     }
     await initialize(client); return { listener, client };
     };
