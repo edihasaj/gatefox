@@ -65,7 +65,7 @@ any independent pending release adoption separately using
 An MCP server can name the variable that holds its key: `bearer_token_env_var =
 "ZAPFEED_API_KEY"`, or `env_http_headers` mapping a header to a variable. The
 GateFox service runs with launchd's minimal environment, which has neither, so
-before 2.5.1 such a server connected from gateway chats without its key.
+before 2.5.2 such a server connected from gateway chats without its key.
 
 Each engine now receives exactly the variables its enabled MCP servers name
 (`src/mcp-credential-env.ts`). A value the service already has wins. Otherwise
