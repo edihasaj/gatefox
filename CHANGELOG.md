@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.4.9 — 2026-12-04
+
+- The account watch now checks a Gemini account that signs in through the Antigravity CLI (`geminiCli: "antigravity"`) by Antigravity's own token file. 2.4.7 looked for the Gemini CLI's credential file instead, so a signed-in Antigravity account was reported as `account gemini needs sign-in` and failed the watchdog. See `docs/account-watch.md`.
+
 ## 2.4.8 — 2026-12-04
 
 - A forced restart no longer leaves the new service unable to run chats, and a release move can no longer wait forever. On 4 December macbook-server stayed on an older release for a day while every new chat failed with "Execution operation failed (`sdk_invalid`)", because one chat status its engine could no longer read held the quiet host move indefinitely. Then `gateway service restart --interrupt` left an engine of the old host running, and the new host refused to start until it was stopped by hand. Now an engine or chat status that stays unreadable for 30 minutes no longer holds the move while no readable turn runs (`execution_host_unreadable_released`), and `--interrupt` stops the old service's engines that outlive it and reports them as `stoppedEngines`. The service also publishes its status every 5 seconds while it starts, so `gateway service status` no longer looks frozen during a slow start. See `docs/services-consolidation.md` and `docs/services-releases.md`. Thanks to Edi for reporting it.
