@@ -22,6 +22,7 @@ import { echoIdentities, partialDigest, type LedgerState } from "./claude-ledger
 import { providerCommand } from "../provider-tool-runtime.js";
 import { telemetry } from "../telemetry.js";
 import { ClaudeStartProbe } from "./claude-start-probe.js";
+import { adoptClaudeFallbackCredentials } from "./claude-keychain.js";
 
 export type SessionState = "starting" | "generating" | "interrupting" | "awaiting_outputs" | "turn_done" | "closed";
 export type SessionEnd = "reaped" | "evicted" | "crashed" | "closed";
@@ -186,6 +187,7 @@ export class ClaudeSession {
     const mcpPath = join(directory, "mcp.json"), systemPath = join(directory, "system.md");
     await writeFile(mcpPath, JSON.stringify({ mcpServers: servers }), { mode: 0o600 });
     await writeFile(systemPath, this.options.systemPrompt, { mode: 0o600 });
+    await adoptClaudeFallbackCredentials(this.options.env.CLAUDE_CONFIG_DIR);
     const command = await providerCommand("claude");
     const probe = new ClaudeStartProbe();
     const child = this.child = spawn(command, this.options.args(mcpPath, systemPath), { cwd: work, env: this.options.env, stdio: ["pipe", "pipe", "pipe"], detached: true });

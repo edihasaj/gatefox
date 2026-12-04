@@ -2,7 +2,7 @@
 import { forwardPastedCallback } from "./login-paste.js";
 import { accountEmail } from "./availability/quota.js";
 import { parseArgs } from "node:util";
-import { resolve, dirname } from "node:path";
+import { resolve, dirname, join } from "node:path";
 import { readFile, writeFile, stat, mkdir } from "node:fs/promises";
 import { spawn, execFile } from "node:child_process";
 import { macSsh } from "./mac-ssh.js";
@@ -319,6 +319,11 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       const env = copilot ? copilotEnvironment(provider.authDirectory) : { ...process.env, DISABLE_AUTOUPDATER: "1", ...(provider.authDirectory ? { CLAUDE_CONFIG_DIR: provider.authDirectory } : {}) };
       const runCli = (args: string[], failure: string) => new Promise<void>((resolve, reject) => { const child = spawn(command, args, { stdio: "inherit", env }); child.once("error", reject); child.once("exit", code => code === 0 ? resolve() : reject(new Error(failure))); });
       await runCli(copilot ? ["login", "--no-auto-update"] : ["auth", "login", ...(expected ? ["--email", expected] : [])], `${copilot ? "Copilot" : "Claude"} login failed`);
+      // A locked Keychain (an SSH session) makes the CLI save the sign-in as a file the service would ignore.
+      if (!copilot && process.platform === "darwin" && provider.authDirectory &&
+        await stat(join(provider.authDirectory, ".credentials.json")).then(() => true, () => false)) {
+        process.stderr.write(`${provider.id}: the macOS Keychain was locked, so Claude saved this sign-in to a file. The GateFox service moves it into the Keychain before its next Claude request.\n`);
+      }
       // Claude signs in whichever account the browser already has, so an expected email is checked afterwards, like Codex's.
       if (expected) {
         const actual = await accountEmail(provider);

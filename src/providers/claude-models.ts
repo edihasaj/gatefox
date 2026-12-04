@@ -9,6 +9,7 @@ import { claudeEnvironment } from "./claude-environment.js";
 import { providerCommand } from "../provider-tool-runtime.js";
 import { releasedAtMetadata } from "../model-auto-latest/metadata.js";
 import { modelDescription } from "../model-label.js";
+import { adoptClaudeFallbackCredentials } from "./claude-keychain.js";
 
 // Context windows the Claude CLI reports (result modelUsage.contextWindow) on a
 // subscription, measured 2026-10-13 and 2026-11-11. These run with 1M under their plain IDs.
@@ -120,6 +121,7 @@ export async function readClaudeModels(child: ChildProcessWithoutNullStreams, ti
 export async function discoverClaudeModels(provider: ProviderConfig): Promise<DiscoveredModel[]> {
   const directory = await mkdtemp(join(tmpdir(), "gateway-claude-models-"));
   try {
+    await adoptClaudeFallbackCredentials(provider.authDirectory);
     const command = await providerCommand("claude");
     const child = spawn(command, ["--restricted", "--setting-sources", "", "--disable-slash-commands", "--print", "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
       "--no-session-persistence", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
