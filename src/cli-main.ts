@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { forwardPastedCallback } from "./login-paste.js";
 import { accountEmail } from "./availability/quota.js";
+import { remoteLogin, serveRemoteLogin, type RemoteLoginEvent } from "./remote-login.js";
 import { parseArgs } from "node:util";
 import { resolve, dirname, join } from "node:path";
 import { readFile, writeFile, stat, mkdir } from "node:fs/promises";
@@ -124,7 +125,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   if (argv.includes("--help") || argv.includes("-h")) { process.stdout.write(help); return; }
   if (argv.includes("--version")) { process.stdout.write(JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8")).version + "\n"); return; }
   const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, strict: true, options: {
-    config: { type: "string" }, port: { type: "string" }, json: { type: "boolean" }, since: { type: "string" }, disable: { type: "boolean" }, model: { type: "string" }, "no-browser": { type: "boolean" }, "account-email": { type: "string" }, select: { type: "string" }, load: { type: "boolean" },
+    config: { type: "string" }, port: { type: "string" }, json: { type: "boolean" }, since: { type: "string" }, disable: { type: "boolean" }, model: { type: "string" }, "no-browser": { type: "boolean" }, "account-email": { type: "string" }, remote: { type: "boolean" }, select: { type: "string" }, load: { type: "boolean" },
     endpoint: { type: "string" }, "token-file": { type: "string" }, catalog: { type: "string" }, file: { type: "string" },
     "from-config": { type: "string" }, "native-home": { type: "string" }, app: { type: "string" }, codex: { type: "string" },
     client: { type: "boolean" }, local: { type: "boolean" }, "from-host": { type: "string" }, state: { type: "string" },
@@ -158,10 +159,11 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   if (values.state && command !== "desktop-preset") throw new Error("--state is only valid for the internal desktop preset");
   if (values.port && !["serve", "tunnel", "setup"].includes(command)) throw new Error("--port is only valid for serve, setup or tunnel");
   if (values.client && command !== "setup") throw new Error("--client is only valid for setup");
-  if (command !== "tunnel" && [values["tunnel-id"], values.host, values["remote-port"], values.reverse, values["ssh-config"]].some(Boolean)) throw new Error("Tunnel options are only valid for tunnel");
+  if (command !== "tunnel" && [values["tunnel-id"], command === "login" ? undefined : values.host, values["remote-port"], values.reverse, values["ssh-config"]].some(Boolean)) throw new Error("Tunnel options are only valid for tunnel");
   if (values.model && !["codex-config", "claude-config", "catalog"].includes(command) && !apiMode) throw new Error("--model is only valid for codex-config, claude-config, catalog or desktop api-mode on");
   if ((values.select || values.load) && command !== "discover") throw new Error("--select and --load are only valid for discover");
   if (values["no-browser"] && command !== "login") throw new Error("--no-browser is only valid for login");
+  if (values.remote && command !== "login") throw new Error("--remote is only valid for login");
   if (values["account-email"] !== undefined && command !== "login") throw new Error("--account-email is only valid for Codex and Claude subscription login");
   if (values.file) {
     if (command !== "token" || values.config) throw new Error("--file is only valid for token without --config");
@@ -222,6 +224,12 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     await mkdir(dirname(path), { recursive: true, mode: 0o700 });
     await writeFile(path, JSON.stringify(defaults, null, 2) + "\n", { flag: "wx", mode: 0o600 });
     process.stdout.write(`${path}\n`); return;
+  }
+  if (command === "login" && values.host !== undefined) {
+    // Sign in an account on another (usually unattended) Mac; its configuration lives there, not here.
+    if (!id) throw new Error("login --host requires an account ID");
+    const email = await remoteLogin(values.host, id, values["account-email"]);
+    process.stdout.write(`${id} on ${values.host} is signed in${email ? ` as ${email}` : ""}.\n`); return;
   }
   const config = await loadConfig(path);
   if (command === "tunnel") { process.stdout.write(JSON.stringify(await macTunnel(id, { id: values["tunnel-id"] || "", host: values.host, port: Number(values.port), remotePort: Number(values["remote-port"]), reverse: values.reverse, sshConfig: values["ssh-config"] }, config.stateDirectory), null, 2) + "\n"); return; }
@@ -307,6 +315,12 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   }
   if (command === "login") {
     const provider = config.providers.find(p => p.id === id);
+    if (provider && values.remote) {
+      const emit = (event: RemoteLoginEvent) => process.stdout.write(JSON.stringify(event) + "\n");
+      try { await serveRemoteLogin(provider, values["account-email"], emit); }
+      catch (error) { emit({ event: "error", message: error instanceof Error ? error.message : "Sign-in failed" }); process.exitCode = 1; }
+      return;
+    }
     if (!provider) throw new Error("login requires a configured provider ID");
     if (values["account-email"] !== undefined && provider.type !== "codex-subscription" && provider.type !== "claude-subscription") throw new Error("--account-email is only valid for Codex and Claude subscription login");
     if (provider.type === "claude-subscription" || provider.type === "copilot-subscription") {
