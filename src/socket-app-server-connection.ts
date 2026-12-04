@@ -1,7 +1,7 @@
 import { isAbsolute } from "node:path";
 import { connect } from "node:net";
 import WebSocket, { type RawData } from "ws";
-import { AppServerExitedError, EngineUnavailableError, clientDeparted, isId, object, type Id, type Message } from "./app-server-connection.js";
+import { AppServerExitedError, EngineUnavailableError, clientDeparted, isId, object, requestTimedOut, type Id, type Message } from "./app-server-connection.js";
 import { telemetry } from "./telemetry.js";
 import { reportException } from "./error-report.js";
 
@@ -18,6 +18,8 @@ export class SocketAppServerConnection {
   private failed = false;
   /** An abnormal transport fault is reported once per connection, never once per in-flight request. */
   private reported = false;
+  /** Likewise a request timeout: one exception per connection, however many requests were waiting on it. */
+  private readonly timeouts = { reported: false };
   private connectTimer?: NodeJS.Timeout;
   private closeTimer?: NodeJS.Timeout;
   private readonly requests = new Map<Id, Pending>();
@@ -78,7 +80,7 @@ export class SocketAppServerConnection {
       if (this.stopping || this.closed) { reject(new AppServerExitedError("Codex app-server is closed")); return; }
       if (this.requests.size >= PENDING_LIMIT) { reject(new Error("Too many pending Codex requests")); return; }
       const id = ++this.sequence;
-      const timer = setTimeout(() => { this.requests.delete(id); reject(new Error("Codex app-server request timed out")); }, timeoutMs).unref();
+      const timer = setTimeout(() => { this.requests.delete(id); reject(requestTimedOut(this.timeouts, method, { transport: "socket" })); }, timeoutMs).unref();
       this.requests.set(id, { resolve, reject, timer });
       try { this.send({ id, method, params }); }
       catch (error) { this.requests.delete(id); clearTimeout(timer); reject(error); }

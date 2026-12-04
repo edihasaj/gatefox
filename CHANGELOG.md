@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.5.0 — 2026-12-04
+
+- An engine connection that stops answering no longer sends one GlitchTip exception for every request waiting on it (HARNESS-GATEWAY-6 and -18, 146 events since 13 October). Every request on such a connection expires after the same 120 seconds, so a sidebar of 66 chats produced 44 exceptions in one second from one adapter on 1 December. The request still fails with the same text, and the connection now reports its first timeout once as `engine_timeout` and records each one as `engine_request_timeout`; an adapter start that fails the same way is not reported a second time. Socket connect timeouts (HARNESS-GATEWAY-19 and -1A) stay reported, and "socket is not open" (HARNESS-GATEWAY-17) was already fixed in 2.3.9. See `docs/engine-exits.md`.
+
 ## 2.4.9 — 2026-12-04
 
 - The account watch now checks a Gemini account that signs in through the Antigravity CLI (`geminiCli: "antigravity"`) by Antigravity's own token file. 2.4.7 looked for the Gemini CLI's credential file instead, so a signed-in Antigravity account was reported as `account gemini needs sign-in` and failed the watchdog. See `docs/account-watch.md`.
