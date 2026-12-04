@@ -178,6 +178,17 @@ Provider `label` controls the name before the middle dot, such as `Claude · Opu
 `priority` sorts models within each provider. Use `authDirectory` to isolate
 another Claude account. There is no recent-use tracker.
 
+On macOS the Claude CLI keeps each account's sign-in in the login Keychain, under
+`Claude Code-credentials-` plus the first eight hex digits of the SHA-256 of the
+`authDirectory` path. Signing in over SSH while the Keychain is locked saves the
+sign-in to `.credentials.json` in that folder instead and leaves the old Keychain
+entry, which the service would keep using. Before it starts the CLI for an account
+with an `authDirectory`, the service moves a newer `.credentials.json` into that
+entry and deletes the file; `gatefox login` says when this will happen. A locked
+Keychain leaves the file for the next attempt. Outcomes are recorded as
+`claude_keychain_adoption`. An exported `CLAUDE_CODE_OAUTH_TOKEN` is ignored by
+the service and by `doctor`, so test an account with that variable unset.
+
 Standard remains the default speed. Codex 2 discovery retains offered Fast tiers
 for local and connected-machine model lists. Claude models that support fast mode
 (Opus) offer Fast too, billed to Claude usage credits. Speed is independent of reasoning.

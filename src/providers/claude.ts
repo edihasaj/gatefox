@@ -28,6 +28,7 @@ import { providerCommand } from "../provider-tool-runtime.js";
 import { claudeLiveWarmup } from "./claude-cache-warmup.js";
 import { claudeStarted, claudeStartTimeout, CliContinuityUnavailable, standaloneCliReasons, unidentifiedCliHistory } from "./cli-continuity.js";
 import { explainClaudeKeychainFailure } from "../mac-login-keychain.js";
+import { adoptClaudeFallbackCredentials } from "./claude-keychain.js";
 
 export function claudeEffort(config: ProviderConfig | undefined, request: ResponsesRequest): string | undefined {
   const effort = (request.reasoning as { effort?: string } | undefined)?.effort;
@@ -277,6 +278,7 @@ export class ClaudeSubscription implements Provider {
     const catalog = claudeMcpCatalog(run.tools);
     await writeFile(catalogPath, JSON.stringify(catalog), { mode: 0o600 }); await writeFile(systemPath, run.systemPrompt, { mode: 0o600 });
     await writeFile(mcpPath, JSON.stringify({ mcpServers: run.tools.length ? { gateway: { command: process.execPath, args: [fileURLToPath(new URL("./claude-tools.js", import.meta.url)), catalogPath], alwaysLoad: true } } : {} }), { mode: 0o600 });
+    await adoptClaudeFallbackCredentials(this.config?.authDirectory);
     const command = await providerCommand("claude");
     const child = spawn(command, claudeCliArgs({ mcpPath, systemPath, model: run.model, effort: run.effort, fast: run.fast, thinkingDisplay: run.summaryVisible }),
       { cwd: directory, stdio: ["pipe", "pipe", "pipe"], env: claudeEnv(this.config?.authDirectory, false, run.requestedEffort, catalog) });
