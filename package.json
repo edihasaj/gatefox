@@ -1,6 +1,6 @@
 {
   "name": "@edihasaj/gatefox",
-  "version": "2.4.6",
+  "version": "2.4.7",
   "private": true,
   "type": "module",
   "description": "A local gateway that serves subscription and API providers to agent harnesses through Responses and Messages APIs.",
@@ -35,6 +35,8 @@
     "dist/model-auto-latest/*.d.ts",
     "dist/availability/*.js",
     "dist/availability/*.d.ts",
+    "dist/account-watch/*.js",
+    "dist/account-watch/*.d.ts",
     "LICENSE",
     "scripts/codex-desktop-shim",
     "scripts/e2e-fast-mode.mjs",
