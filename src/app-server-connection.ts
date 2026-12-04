@@ -18,6 +18,24 @@ export class AppServerExitedError extends Error {
   constructor(message = "Codex app-server exited") { super(message); }
 }
 
+/**
+ * An engine connection that never answered a request within its limit. One wedged connection (a busy or overloaded engine,
+ * say) leaves every request on it waiting for the same 120 seconds, and they all expire together: a sidebar of 66 chats once
+ * produced 44 exceptions in one second. The connection reports the first timeout and records the rest as telemetry, so the
+ * request report site never reports it again. The text and `engine_timeout` rejection class are unchanged for clients.
+ */
+export class RequestTimeoutError extends Error {
+  constructor() { super("Codex app-server request timed out"); }
+}
+
+/** Reports a connection's first request timeout and records every one; `reported` belongs to the connection. */
+export function requestTimedOut(state: { reported: boolean }, method: string, source: { engine: EngineLabel } | { transport: "socket" }): RequestTimeoutError {
+  const error = new RequestTimeoutError();
+  telemetry("engine_request_timeout", { ...source, ...(method.length <= 64 && /^[A-Za-z]+(\/[A-Za-z]+)*$/.test(method) ? { method } : {}) });
+  if (!state.reported) { state.reported = true; reportException(error, "engine_timeout"); }
+  return error;
+}
+
 /** Socket errors that mean the engine is not listening or went away, not that the transport misbehaved. */
 const ENGINE_GONE = new Set(["ENOENT", "ECONNREFUSED", "ECONNRESET", "EPIPE"]);
 
@@ -127,6 +145,7 @@ export class AppServerConnection {
   private killTimer?: NodeJS.Timeout;
   private pipeFailureTimer?: NodeJS.Timeout;
   private readonly requests = new Map<Id, { resolve: (value: Message) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }>();
+  private readonly timeouts = { reported: false };
   readonly exited: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
   /** Child close can precede forwarding of buffered terminal notifications. */
   readonly drained: Promise<void>;
@@ -199,7 +218,7 @@ export class AppServerConnection {
       if (this.stopping || this.closed) { reject(new Error("Codex app-server is closed")); return; }
       if (this.requests.size >= 256) { reject(new Error("Too many pending Codex requests")); return; }
       const id = ++this.sequence;
-      const timer = setTimeout(() => { this.requests.delete(id); reject(new Error("Codex app-server request timed out")); }, 120000).unref();
+      const timer = setTimeout(() => { this.requests.delete(id); reject(requestTimedOut(this.timeouts, method, { engine: this.engine })); }, 120000).unref();
       this.requests.set(id, { resolve, reject, timer }); this.send({ id, method, params });
     });
   }
