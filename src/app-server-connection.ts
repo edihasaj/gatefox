@@ -17,6 +17,39 @@ export type EngineLabel = "native" | "gateway";
 export class AppServerExitedError extends Error {
   constructor(message = "Codex app-server exited") { super(message); }
 }
+
+/** Socket errors that mean the engine is not listening or went away, not that the transport misbehaved. */
+const ENGINE_GONE = new Set(["ENOENT", "ECONNREFUSED", "ECONNRESET", "EPIPE"]);
+
+/**
+ * The engine's socket is missing, refused the connection or reset it: the engine is restarting or gone. That is an
+ * operational end like an exit, so neither the connection nor an adapter start reports it. The text stays the generic
+ * socket failure so clients and `rpc_error` classification see no change; `errno` keeps the cause for diagnosis.
+ */
+export class EngineUnavailableError extends AppServerExitedError {
+  constructor(readonly errno: string) { super("Codex app-server socket failed"); }
+  static fromSocketError(error: unknown): EngineUnavailableError | undefined {
+    const code = (error as { code?: unknown } | null)?.code;
+    return typeof code === "string" && ENGINE_GONE.has(code) ? new EngineUnavailableError(code) : undefined;
+  }
+}
+
+/** The desktop client this adapter forwards to closed its socket before a message reached it. */
+export class ClientDisconnectedError extends Error {
+  constructor() { super("Unix client disconnected"); }
+}
+
+const CLIENT_GONE = new Set(["EPIPE", "ECONNRESET", "ERR_STREAM_DESTROYED", "ERR_STREAM_WRITE_AFTER_END"]);
+
+/**
+ * Forwarding an engine message failed because the client left (closed socket or broken pipe). The client's own session
+ * end is recorded as telemetry, so the forwarding site reports nothing; any other forwarding failure is still reported.
+ */
+export function clientDeparted(error: unknown): boolean {
+  if (error instanceof ClientDisconnectedError) return true;
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === "string" && CLIENT_GONE.has(code);
+}
 /** Fixed vocabulary for stops the adapter started itself; an engine-initiated exit reports "none". */
 export type EngineStopReason = "session_end" | "idle" | "replaced" | "stdin_error" | "stream_error" | "spawn_error" | "handback";
 export const object = (value: unknown): Message => value && typeof value === "object" && !Array.isArray(value) ? value as Message : {};
@@ -119,7 +152,7 @@ export class AppServerConnection {
             // A recoverable handler failure must never stop the engine: report it and keep reading.
             try { await onMessage(message); }
             catch (error) {
-              reportException(error, "engine_message");
+              if (!clientDeparted(error)) reportException(error, "engine_message");
               const method = message.method;
               telemetry("engine_message_failed", { engine: this.engine, ...(method.length <= 64 && methodField.test(method) ? { method } : {}) });
               // A server request the adapter could not pass on must not leave the engine waiting for an answer.

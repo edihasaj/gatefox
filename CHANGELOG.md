@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.4.5 — 2026-12-04
+
+- Three kinds of expected connection loss no longer reach GlitchTip as errors. (1) A Codex engine that is restarting: the socket connection replaced the socket error with a generic "Codex app-server socket failed", so a missing or refused socket was reported once by the connection and again by the adapter start, whose operational filter already skips `ENOENT` and `ECONNREFUSED` but never saw the code (HARNESS-GATEWAY-S, -P and -14, 143 events). It now fails requests with the same text and records `engine_socket_unavailable` with the `errno`. (2) A desktop client that left before an engine message reached it: "Unix client disconnected" and `write EPIPE` were reported as `engine_message` exceptions (HARNESS-GATEWAY-M and -N); they now only record `engine_message_failed`. (3) "Codex desktop connection is closing" from a request racing the adapter's own close now carries code -32001, like the other closing path, so the request report site skips it (HARNESS-GATEWAY-12). Other socket errors, invalid frames and connect timeouts are still reported. See `docs/engine-exits.md`.
+
 ## 2.4.4 — 2026-12-03
 
 - A Claude rate limit, usage limit or temporary outage that arrives after Claude has started answering no longer locks the chat for an hour as `session_dead`. GateFox treated it as a crashed Claude CLI, although the limit judges the account and the CLI is fine; eight chats on Studio and macbook-server were blocked this way in late November. The failed request still reports the limit and is not replayed, and the next message seeds a new live session from the client's history under the cache guard, as after a cut stream. Queued steering still fails finally. See `docs/claude-sessions.md`.
