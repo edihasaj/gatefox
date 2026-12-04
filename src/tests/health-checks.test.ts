@@ -238,3 +238,10 @@ test("a lagging service is described by what holds it: no live swap yet, Claude 
   // A service that publishes a controller but not whether it swaps live (before 1.5.8) gets both ways out.
   assert.match(upgradeFindings(plan, ["service@1.5.6"], [], "1.5.6", "1.5.7")[0]!.reason, /quit ChatGPT.*restart --force.*Claude Desktop components block an automatic restart/);
 });
+
+test("the inference probe waits longer on a loaded Mac, within bounds", async () => {
+  const { probeTimeoutMs } = await import("../health.js");
+  assert.equal(probeTimeoutMs(2, 12), 2000, "a quiet Mac keeps two seconds");
+  assert.equal(probeTimeoutMs(36, 12), 6000, "load 3 per core waits three times as long");
+  assert.equal(probeTimeoutMs(180, 12), 16000, "at most eight times");
+});

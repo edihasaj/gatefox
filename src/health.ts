@@ -18,6 +18,7 @@ import { pushFindings, pushVerdict, pushUrlPath, readPushUrl, type PushUrlReader
 import { runSmoke, type SmokeAnswer, type SmokeRunner } from "./health-smoke.js";
 import { readHealthState, writeHealthState, smokeCovers, type HealthState } from "./health-state.js";
 import { accountFindings } from "./account-watch/health.js";
+import { availableParallelism, loadavg } from "node:os";
 
 /**
  * `gateway health` — one verdict for this Mac, in one pass, with no network beyond
@@ -30,7 +31,10 @@ import { accountFindings } from "./account-watch/health.js";
  * compatibility check answers it, so its answer is kept with the pair it was earned
  * against and the ten-minute run happens once per update rather than once per tick.
  */
-const probeTimeoutMs = 2000;
+/** Two seconds on a quiet Mac, scaled by load per core up to 8x: a CI host at load 100+ answered slower than 2 s while serving. */
+export function probeTimeoutMs(load = loadavg()[0], cores = availableParallelism()): number {
+  return Math.round(2000 * Math.min(8, Math.max(1, load / cores)));
+}
 
 export interface HealthOptions {
   stateDirectory: string;
@@ -128,7 +132,7 @@ function reconcileServiceRelease(versions: VersionsResult, status: ServiceStatus
 /** The loopback answer: whether inference serves at all, and which release replies. */
 export async function probeInference(port: number): Promise<InferenceProbe> {
   try {
-    const response = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(probeTimeoutMs), redirect: "error" });
+    const response = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(probeTimeoutMs()), redirect: "error" });
     const body = await response.json().catch(() => undefined) as { status?: unknown; configRejected?: unknown } | undefined;
     const configRejected = parseConfigRejection(body?.configRejected);
     return { state: "answered", status: response.status, release: response.headers.get("x-gateway-release"),

@@ -139,6 +139,15 @@ When the app pair changes (or `--smoke` forces it), the watchdog runs
 sees only `PATH`, `HOME`, `TMPDIR` and `LANG`, and its output is discarded apart
 from the last JSON line's `failedPhase` name on failure.
 
+Its waits scale with the Mac's load. Each startup and request wait is 15 seconds
+times the one-minute load average per core, between 1x and 8x (2 minutes), and
+`result.json` records that factor as `patience`. macbook-server runs CI at a load
+of 100+ on 12 cores, where the executor host took 23 seconds to start and a fixed
+15-second wait failed the check every time although nothing was broken; with
+patience 8 the same check passed in 314 seconds. A stack that never answers
+still fails, later, inside the watchdog's 10-minute cap. The inference probe
+scales its 2-second limit the same way.
+
 The check keeps its own state out of the real home. Every child it starts (the
 gateway, the executor host, the Codex shim and the engine) runs with `HOME` set
 to a private `home` folder (0700) inside its `/tmp/gw-fast-*` run folder, so the
