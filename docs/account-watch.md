@@ -50,6 +50,36 @@ State lives in `<state>/account-watch.json`: per account, `state`, `reason`,
 `since`, `notifiedAt` and `suspect`. No tokens, emails or paths. Changes are
 recorded as `account_watch` telemetry.
 
+## Unattended servers
+
+Macs that serve accounts, such as macbook-server and Studio, usually have nobody
+at the screen. Nothing on them waits for a person:
+
+1. **Alert.** A lost sign-in is a failing watchdog finding, `account ID needs
+   sign-in`. The in-process [health watchdog](health.md#the-alert-push) pushes
+   it to the Uptime Kuma monitor in `<state>/alert-push-url`, which posts to
+   Discord. It clears by itself once the account works again.
+2. **Sign in from the Mac you are using.** Run
+   `gatefox login ID --host SERVER [--account-email EMAIL]`. The server runs the
+   account's own browser sign-in and reports its link. This Mac forwards the
+   link's loopback callback port over SSH (`ssh -L PORT:localhost:PORT`) and
+   opens the link in your browser. When you approve, the redirect travels
+   through the tunnel to the waiting sign-in on the server. Nothing is pasted,
+   and no token reaches this Mac; only the one-time authorization code passes
+   through the tunnel. Claude and Codex accounts are supported. Grok, Gemini and
+   Copilot use device codes and still sign in with `gatefox login ID` on the server.
+3. **Right account only.** Without `--account-email`, the server accepts only the
+   account that was signed in there before. A browser holding another account
+   gets that login signed out again, and the command fails naming both addresses.
+4. **No Keychain unlock.** Over SSH the login Keychain is locked, so the Claude
+   CLI saves the sign-in to a file. The service runs in the desktop session and
+   moves that file into the account's Keychain entry before it next runs Claude.
+
+The server half is `gatefox login ID --remote`, which prints one JSON line per
+step (`open` with `url` and `port`, then `done` with `email`, or `error`). The
+laptop half validates that the link is HTTPS and sends the browser back to a
+loopback port of 1024 or higher before opening anything.
+
 ## The notification
 
 When an account becomes "needs sign-in", the service runs

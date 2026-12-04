@@ -91,6 +91,10 @@ The gateway verifies that email in the signed identity token before saving its
 separate registration. A different account is rejected. Browser sign-in waits
 up to fifteen minutes; an expired callback requires a fresh sign-in.
 
+To sign in an account on another Mac, usually an unattended server, run
+`gatefox login ID --host SERVER` from the Mac you are using; see
+[unattended servers](account-watch.md#unattended-servers).
+
 `gatefox login codex… --no-browser` prints the sign-in address for another
 device. Signing in there ends on a `http://127.0.0.1:PORT/auth/callback?…` page
 that cannot load; paste that address into the waiting terminal and the login
