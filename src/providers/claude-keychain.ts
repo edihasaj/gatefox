@@ -26,7 +26,7 @@ export function claudeKeychainService(authDirectory: string): string {
   return `Claude Code-credentials-${createHash("sha256").update(authDirectory).digest("hex").slice(0, 8)}`;
 }
 
-const runSecurity: SecurityRunner = (args, input) => new Promise(resolve => {
+export const runSecurity: SecurityRunner = (args, input) => new Promise(resolve => {
   // Secrets travel on stdin only, never in argv, and output is never logged.
   const child = execFile("/usr/bin/security", args, { timeout: 10_000, maxBuffer: 64 * 1024 }, (error, stdout) => {
     const status = (error as { code?: unknown } | null)?.code;
