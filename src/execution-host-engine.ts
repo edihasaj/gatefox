@@ -7,6 +7,7 @@ import { type GatewayConfig, writePrivateJson } from "./config.js";
 import { object, type Message } from "./app-server-connection.js";
 import { SocketAppServerConnection } from "./socket-app-server-connection.js";
 import { gatewayEngineHome, gatewayEnvironment } from "./gateway-engine-home.js";
+import { mcpCredentialEnvironment } from "./mcp-credential-env.js";
 import { archiveStaleReceipt, privateDirectory, removeOwnedSocket, sdkIdentity, socketIdentity, type HostIdentity, type EngineOwner } from "./execution-host-storage.js";
 import { normalizeCodexFeatureArgs } from "./codex-feature-compat.js";
 import { trimGatewayFeatureArgs, trimmedGatewayFeatures } from "./gateway-feature-schema.js";
@@ -172,7 +173,7 @@ export class ExecutionEngine {
     if (this.stopped) throw new Error("Execution host is closing");
     const occupied = await lstat(this.record.socketPath).catch(error => { if (error.code === "ENOENT") return; throw error; });
     if (occupied) throw new Error("Execution generation socket is occupied; its listener was preserved");
-    const child = spawn(runtime?.executable || this.identity.codex, executionArgs(descriptor.args, this.record.socketPath, catalog, descriptor.settings, this.preparation?.trimArgs), { stdio: "ignore", cwd: this.record.defaultCwd, env: gatewayEnvironment(home), detached: false });
+    const child = spawn(runtime?.executable || this.identity.codex, executionArgs(descriptor.args, this.record.socketPath, catalog, descriptor.settings, this.preparation?.trimArgs), { stdio: "ignore", cwd: this.record.defaultCwd, env: { ...gatewayEnvironment(home), ...await mcpCredentialEnvironment(descriptor.settings) }, detached: false });
     this.child = child;
     this.exited = new Promise(resolve => {
       child.once("error", () => { this.closed = true; });

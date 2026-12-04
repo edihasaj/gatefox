@@ -2,6 +2,7 @@
 summary: 'Prevent interactive MCP OAuth Keychain prompts on an unattended Mac.'
 read_when:
   - Investigating a gateway-codex prompt for Codex MCP Credentials
+  - An MCP server with bearer_token_env_var or env_http_headers fails only in gateway chats
   - Configuring MCP authentication on a headless gateway host
 ---
 
@@ -58,3 +59,18 @@ not establish that every MCP is authenticated or exposes tools.
 This is a machine configuration repair, so it needs no gateway release. Report
 any independent pending release adoption separately using
 `gateway rollout --verify --json` and its existing idle guards.
+
+## Credentials from environment variables
+
+An MCP server can name the variable that holds its key: `bearer_token_env_var =
+"ZAPFEED_API_KEY"`, or `env_http_headers` mapping a header to a variable. The
+GateFox service runs with launchd's minimal environment, which has neither, so
+before 2.5.1 such a server connected from gateway chats without its key.
+
+Each engine now receives exactly the variables its enabled MCP servers name
+(`src/mcp-credential-env.ts`). A value the service already has wins. Otherwise
+GateFox asks `launchctl getenv`, then a login shell (`$SHELL -l`), as a terminal
+would see it, and caches the answer for ten minutes. Gateway, identity and process
+variables (`OPENAI_API_KEY`, `CODEX_HOME`, `PATH`, `GATEWAY_*` and similar) are
+never taken this way, and values are never logged. Prefer
+`http_headers_helper`, which reads a file each time, for a token that rotates.

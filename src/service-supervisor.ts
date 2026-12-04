@@ -18,6 +18,7 @@ import { chatGptAppRunning, nativeRegistrationClaimed, nativeRegistrationEnabled
 import { defaultHealing, exitReason, failingStreak, quickExitMs, statusFailureGapMs, statusWriteCode, upgradeGraceMs, upgradeQuietMs, type SupervisorHealing } from "./service-heal.js";
 import { ServiceHostKeeper, type ExecutionHost } from "./service-host-keeper.js";
 import { followCurrentRelease } from "./service-relay-path.js";
+import { addedTunnels, planWatchMs } from "./service-plan-tunnels.js";
 import { startAppUpdateScheduler, type AppUpdateSchedule } from "./app-updates/scheduler.js";
 import { hostAutoLatestMaintenance } from "./model-auto-latest/hosting.js";
 import { installedSupervisorRuntime, supervisorRuntimeVersion } from "./service-supervisor-runtime.js";
@@ -107,6 +108,8 @@ export class ServiceSupervisor {
   private lastTick = Date.now();
   private pauseWatch?: NodeJS.Timeout;
   private registrationWatch?: NodeJS.Timeout;
+  private planWatch?: NodeJS.Timeout;
+  private planChecking = false;
   private registrationChecking = false;
   private registrationSeen?: string;
   private readonly heal: SupervisorHealing;
@@ -158,7 +161,7 @@ export class ServiceSupervisor {
   /** One advisory status queue belongs to the shared ownership broker across all controllers. */
   private publish(): Promise<void> {
     if (this.retired) return this.writes;
-    const snapshot = { version: 1, pid: process.pid, updatedAt: new Date().toISOString(), ...(this.runningRelease ? { runningRelease: this.runningRelease } : {}), ...(this.controllerRelease ? { controllerRelease: this.controllerRelease } : {}), ...(this.controlUpdate ? { liveUpdates: true } : {}), ...(this.hostHeld ? { hostMoveHeld: true } : {}), stopping: this.inactive, components: this.slots.map(slot => ({ ...slot.state })), ...(this.host.executionState ? { executionHost: { ...this.host.executionState } } : {}) };
+    const snapshot = { version: 1, pid: process.pid, updatedAt: new Date().toISOString(), ...(this.runningRelease ? { runningRelease: this.runningRelease } : {}), ...(this.controllerRelease ? { controllerRelease: this.controllerRelease } : {}), ...(this.controlUpdate ? { liveUpdates: true } : {}), ...(this.hostHeld ? { hostMoveHeld: true } : {}), planTunnelAdds: true, stopping: this.inactive, components: this.slots.map(slot => ({ ...slot.state })), ...(this.host.executionState ? { executionHost: { ...this.host.executionState } } : {}) };
     this.writes = this.writes.then(() => writePrivateJson(serviceStatusPath(this.state), snapshot)).catch(error => this.statusWriteFailed(error));
     return this.writes;
   }
@@ -205,6 +208,8 @@ export class ServiceSupervisor {
       { state: this.heal.releaseState, urgent: to => this.skewWaiting(to), bind: nudge => { this.nudgeUpgrade = nudge; } });
     // While an app is attached, the host does not move quietly under it; a refused newer adapter (release skew) still moves it.
     void this.holdHostMove(); this.hostHoldWatch = setInterval(() => { void this.holdHostMove(); }, hostHoldCheckMs()); this.hostHoldWatch.unref();
+    // `gateway tunnel install` adds a tunnel to the plan; it starts here without restarting the service (see addedTunnels).
+    this.planWatch = setInterval(() => { this.track(() => this.adoptPlanTunnels()); }, planWatchMs()); this.planWatch.unref();
     // Also after a live controller swap, so the cleanup reaches a service that has not restarted since it shipped.
     void sweepStaleStateTemps(this.state).catch(() => {});
     // The watchdog heartbeat; it stands down while this Mac has no monitor URL.
@@ -356,6 +361,26 @@ export class ServiceSupervisor {
       await this.startSlot(slot);
       await this.publish();
     }
+  }
+  /**
+   * Starts the SSH tunnels added to the plan on disk since this supervisor read it, when that is the only change, and adopts
+   * that plan so a later live upgrade still sees an unchanged plan. Returns the ids it started.
+   */
+  async adoptPlanTunnels(): Promise<string[]> {
+    if (this.inactive || this.restarting || this.planChecking) return [];
+    this.planChecking = true;
+    try {
+      const next = await readServicePlan(this.state).catch(() => undefined);
+      if (!next || this.inactive || this.restarting) return [];
+      const added = addedTunnels(this.plan, next);
+      if (!added?.length) return [];
+      this.plan = next;
+      const slots: Slot[] = added.map(definition => ({ definition, state: { id: definition.id, kind: definition.kind, state: "starting", restarts: 0 }, failures: 0, startedAt: 0, quickFailures: 0, quickExits: 0, pausedAt: 0, resumedOnce: false }));
+      this.slots.push(...slots);
+      for (const slot of slots) { telemetry("component_added", { component: slot.definition.id, kind: slot.definition.kind }); await this.startSlot(slot); }
+      await this.publish();
+      return added.map(component => component.id);
+    } finally { this.planChecking = false; }
   }
   private async spawnSlot(slot: Slot): Promise<void> {
     const component = slot.definition;
@@ -559,7 +584,7 @@ export class ServiceSupervisor {
     }
   }
   private async stopControl(): Promise<void> {
-    clearInterval(this.heartbeat); clearInterval(this.wakeWatch); clearInterval(this.pauseWatch); clearInterval(this.registrationWatch); clearInterval(this.hostHoldWatch);
+    clearInterval(this.heartbeat); clearInterval(this.wakeWatch); clearInterval(this.pauseWatch); clearInterval(this.registrationWatch); clearInterval(this.hostHoldWatch); clearInterval(this.planWatch);
     this.stopUpgradeWatch?.(); this.stopHealth?.(); this.appUpdates?.stop();
     await this.modelMaintenance?.stop();
 
