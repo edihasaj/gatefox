@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.5.3 — 2026-12-04
+
+- `gateway health` no longer fails a busy server that works. The compatibility smoke waited a fixed 15 seconds for each step, and the inference probe 2 seconds; macbook-server runs CI at a load of 100+ on 12 cores, where the executor host took 23 seconds to start, so the smoke failed (`serve`, `stdio-host`) and the probe reported `inference not serving` while real requests completed. Both now scale with the load per core, between 1x and 8x, and the smoke records the factor as `patience`. With it the smoke passed on macbook-server at load 100 in 314 seconds, inside the watchdog's 10-minute cap. See `docs/health.md#the-compatibility-smoke`.
+
 ## 2.5.2 — 2026-12-04
 
 - `gateway tunnel install` works on a Mac whose GateFox runs as the one unified service. The tunnel joins that service's plan and the running service starts it within 15 seconds, without a restart or a separate Login Item. Until now the command refused after consolidation, so the MacBooks could not reach Mission Runtime's shared MCP endpoint on the Studio. An older running service is refused before its plan changes, because a changed plan would hold back its live upgrades. See `docs/services-consolidation.md` and `docs/remote.md`. Thanks to Edi for asking for it.
