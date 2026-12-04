@@ -6,7 +6,14 @@ import type { Finding } from "../health-types.js";
  * wherever they are: the Macs that serve accounts are usually unattended. Only account IDs from the
  * configuration appear, and only when they look like IDs.
  */
-export async function accountFindings(stateDirectory: string, readFile: (path: string) => Promise<string>): Promise<Finding[]> {
+export async function accountFindings(stateDirectory: string, readFile: (path: string) => Promise<string>, unattended = false): Promise<Finding[]> {
+  // A headless server without a push URL would lose every alert; say so where the operator looks.
+  const silent: Finding[] = unattended && !(await readFile(join(stateDirectory, "alert-push-url")).catch(() => "")).trim()
+    ? [{ level: "warn", reason: "unattended host has no alert push url" }] : [];
+  return [...silent, ...await lostAccounts(stateDirectory, readFile)];
+}
+
+async function lostAccounts(stateDirectory: string, readFile: (path: string) => Promise<string>): Promise<Finding[]> {
   let records: unknown;
   try { records = JSON.parse(await readFile(join(stateDirectory, "account-watch.json")) || "{}"); } catch { return []; }
   if (!records || typeof records !== "object" || Array.isArray(records)) return [];

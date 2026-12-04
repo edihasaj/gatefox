@@ -107,3 +107,11 @@ test("lost sign-ins become failing watchdog findings that name only the account"
     { level: "fail", reason: "account claude-primary needs sign-in" }, { level: "fail", reason: "account unknown needs sign-in" }]);
   assert.deepEqual(await accountFindings("/none", async () => ""), []);
 });
+
+test("an unattended server without a push URL warns, because its alerts would reach nobody", async () => {
+  const files: Record<string, string> = {};
+  assert.deepEqual(await accountFindings("/s", async path => files[path] ?? "", true), [{ level: "warn", reason: "unattended host has no alert push url" }]);
+  files["/s/alert-push-url"] = "https://kuma.example/api/push/x";
+  assert.deepEqual(await accountFindings("/s", async path => files[path] ?? "", true), []);
+  assert.deepEqual(await accountFindings("/s", async () => "", false), []);
+});

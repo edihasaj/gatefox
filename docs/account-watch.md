@@ -52,8 +52,16 @@ recorded as `account_watch` telemetry.
 
 ## Unattended servers
 
-Macs that serve accounts, such as macbook-server and Studio, usually have nobody
-at the screen. Nothing on them waits for a person:
+Macs that serve accounts, such as macbook-server and Studio, have nobody at the
+screen. Mark each one with `"unattended": true` in its `gateway.json`. That setting
+belongs to the machine, so `setup --from-host` never copies it. On such a Mac nothing
+waits for a person:
+
+- No notification is posted on its own screen. The watchdog push is the only alert,
+  and it still repeats at most once a day per account.
+- A missing `<state>/alert-push-url` makes `gateway health` warn
+  `unattended host has no alert push url`, because every alert would reach nobody.
+
 
 1. **Alert.** A lost sign-in is a failing watchdog finding, `account ID needs
    sign-in`. The in-process [health watchdog](health.md#the-alert-push) pushes
