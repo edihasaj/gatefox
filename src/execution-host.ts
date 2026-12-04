@@ -44,6 +44,16 @@ export interface ExecutionHostOptions { config: GatewayConfig; configPath: strin
 const maxFrame = 4 * 1024 * 1024;
 /** How long after the last turn ended a host with connected adapters still counts as in use (see prepareQuietStop). */
 export const defaultQuietMs = 5 * 60_000;
+/**
+ * How long an unreadable engine or chat status may hold a quiet release move. Unbounded, one chat whose status an engine
+ * could no longer read held macbook-server's host on an older release for a day (2026-12-04) while its new chats failed with
+ * `sdk_invalid`. After this time, with no readable turn running and no background terminal, the unreadable part no longer
+ * counts. `GATEWAY_UNREADABLE_QUIET_MS` changes it, for tests.
+ */
+export function unreadableQuietLimitMs(): number {
+  const value = Number(process.env.GATEWAY_UNREADABLE_QUIET_MS);
+  return Number.isFinite(value) && value >= 0 ? value : 30 * 60_000;
+}
 /** Why a quiet check refused, from a fixed vocabulary (see `self_upgrade_waiting` in docs/diagnostics.md). */
 export type QuietWait = "running" | "background_terminal" | "too_many" | "unreadable" | "ephemeral_settling" | "recent_turn";
 /** A quiet host that closed its gate (how many chats its engines still had loaded, a count only), or why it is not quiet. */
@@ -526,6 +536,8 @@ export async function startExecutionHost(options: ExecutionHostOptions): Promise
   // cannot be listed) has been seen settled. A chat that was running then and is not now (its turn ended, it was unloaded, or
   // its engine exited, which clears its turns) ended at the latest now.
   let runningSeen = new Set<string>(); let lastTurnEndedAtMs = Number.NEGATIVE_INFINITY; let settlingSince = new Map<string, number>();
+  // Since when every quiet check found something it could not read; undefined after a check that read everything.
+  let unreadableSince: number | undefined;
   /**
    * The upgrade's second rule, next to prepareStop: leases and loaded chats do not block it, a turn does. Quiet (the
    * loaded-chat count) only when no engine, gateway or native, has a turn running or waiting for an approval or input, no chat
@@ -546,27 +558,37 @@ export async function startExecutionHost(options: ExecutionHostOptions): Promise
       if (native) owned.push(["native", native]);
       const running = new Set<string>(); const settling = new Set<string>(); let loadedChats = 0; let unknown = 0; let terminals = 0; let tooMany = false;
       let endedAtMs = Number.NEGATIVE_INFINITY;
-      try {
-        for (const [key, engine] of owned) {
-          if (engine.closed) continue;
-          const activity = await engineActivity(engine.record.socketPath, engine.owner.socket, quietMs);
-          loadedChats += activity.loaded.length; unknown += activity.unknown; terminals += activity.terminals; tooMany ||= activity.tooMany;
-          for (const threadId of activity.running) running.add(`${key}\0${threadId}`);
-          for (const threadId of activity.settling) settling.add(`${key}\0${threadId}`);
-          if (activity.lastEndedAtMs !== undefined) endedAtMs = Math.max(endedAtMs, activity.lastEndedAtMs);
-        }
-      } catch { settlingSince = new Map(); return { wait: "unreadable" }; } // An engine it could not read breaks the settled watch too.
+      let readFailed = false;
+      for (const [key, engine] of owned) {
+        if (engine.closed) continue;
+        // Each engine on its own: one that cannot be read must not hide a turn running in another.
+        let activity: Awaited<ReturnType<typeof engineActivity>>;
+        try { activity = await engineActivity(engine.record.socketPath, engine.owner.socket, quietMs); } catch { readFailed = true; continue; }
+        loadedChats += activity.loaded.length; unknown += activity.unknown; terminals += activity.terminals; tooMany ||= activity.tooMany;
+        for (const threadId of activity.running) running.add(`${key}\0${threadId}`);
+        for (const threadId of activity.settling) settling.add(`${key}\0${threadId}`);
+        if (activity.lastEndedAtMs !== undefined) endedAtMs = Math.max(endedAtMs, activity.lastEndedAtMs);
+      }
       const now = Date.now();
+      if (readFailed || unknown) unreadableSince ??= now; else unreadableSince = undefined;
+      const unreadableExpired = unreadableSince !== undefined && now - unreadableSince >= unreadableQuietLimitMs();
+      // An engine it could not read breaks the settled watch too.
+      if (readFailed) { settlingSince = new Map(); if (!unreadableExpired) return { wait: "unreadable" }; }
       if ([...runningSeen].some(chat => !running.has(chat))) endedAtMs = Math.max(endedAtMs, now);
       runningSeen = running; lastTurnEndedAtMs = Math.max(lastTurnEndedAtMs, Math.min(endedAtMs, now));
       settlingSince = new Map([...settling].map(chat => [chat, settlingSince.get(chat) ?? now]));
-      const wait: QuietWait | undefined = running.size ? "running" : terminals ? "background_terminal" : tooMany ? "too_many" : unknown ? "unreadable"
+      const wait: QuietWait | undefined = running.size ? "running" : terminals ? "background_terminal" : tooMany ? "too_many" : unknown && !unreadableExpired ? "unreadable"
         : [...settlingSince.values()].some(since => now - since < quietMs) ? "ephemeral_settling" : now - lastTurnEndedAtMs < quietMs ? "recent_turn" : undefined;
       if (wait) return { wait };
       // The verdict above is as old as the longest read; look at every engine's chats once more, status only, right before the close.
-      try { for (const [, engine] of owned) if (!engine.closed) { const last = await engineBusy(engine.record.socketPath, engine.owner.socket, false); if (last !== "idle") return { wait: last === "running" ? "running" : "unreadable" }; } }
-      catch { return { wait: "unreadable" }; }
+      for (const [, engine] of owned) {
+        if (engine.closed) continue;
+        const last = await engineBusy(engine.record.socketPath, engine.owner.socket, false).catch(() => "unreadable" as const);
+        if (last === "running") return { wait: "running" };
+        if (last !== "idle" && !unreadableExpired) return { wait: "unreadable" };
+      }
       if (stopping) return;
+      if (unreadableExpired) telemetry("execution_host_unreadable_released", { minutes: Math.floor((now - unreadableSince!) / 60_000) });
       quiescing = true; return { loadedChats };
     });
     serial = operation.catch(() => undefined); return operation;

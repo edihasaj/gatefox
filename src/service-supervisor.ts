@@ -170,6 +170,9 @@ export class ServiceSupervisor {
   }
   async start(): Promise<void> {
     if (this.inactive) return;
+    // The status heartbeat runs from the first moment, not only once every component started: on a Mac at load 180 the host
+    // start alone took seven minutes (2026-12-04), and a status file that stopped at its first write read as a hung service.
+    this.heartbeat = setInterval(() => { void this.publish(); }, 5000);
     if (this.plan.sharedExecutors || this.plan.sharedNativeExecutor) {
       await this.host.start();
       if (this.inactive) return;
@@ -184,7 +187,7 @@ export class ServiceSupervisor {
       const pid = slot.child?.pid;
       if (pid) this.track(() => rememberOwnedForward(slot.definition, pid, this.state));
     }
-    this.heartbeat = setInterval(() => { void this.publish(); }, 5000);
+    clearInterval(this.heartbeat); this.heartbeat = setInterval(() => { void this.publish(); }, 5000);
     this.lastTick = Date.now(); this.wakeWatch = setInterval(() => this.checkWake(Date.now()), 5000);
     // The relay is optional, so a paused one is only tried again quietly, every five minutes.
     if (this.slots.some(slot => slot.definition.kind === "native")) {
