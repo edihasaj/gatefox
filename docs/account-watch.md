@@ -17,7 +17,8 @@ every 30 minutes (first pass 2 minutes after start)
   Codex, GateFox-owned login  untouched for 3 days → refresh once
   Claude                      newer .credentials.json → moved into the Keychain
                               access token expired 3+ days ago → one tiny Haiku turn
-  Grok, Gemini                sign-in present in GateFox's private home?
+  Gemini (Antigravity)        token untouched for 3 days → `agy models` (no model quota)
+  Grok, Gemini CLI            sign-in present in GateFox's private home?
   Copilot, API keys           no background signal; real requests only
 any real request              definite "sign in again" failure → flagged at once
                               a later success → cleared
@@ -37,6 +38,12 @@ token expired more than three days ago has not been used. The watch runs one
 Haiku turn with no tools, settings, MCP servers or session, so the CLI refreshes
 it. The same turn verifies an account a real request flagged. A healthy account
 in use never gets this turn.
+
+Antigravity renews its Google token whenever it talks to Google. `agy models`
+lists the account's models, which renews and saves the token without spending
+model quota; an account whose token file nobody touched for three days, or one a
+real request flagged, gets that call. "Please sign in" or `invalid_grant` means
+the login is lost; anything else is `unknown`.
 
 ## What counts as lost
 
@@ -74,8 +81,12 @@ waits for a person:
    opens the link in your browser. When you approve, the redirect travels
    through the tunnel to the waiting sign-in on the server. Nothing is pasted,
    and no token reaches this Mac; only the one-time authorization code passes
-   through the tunnel. Claude and Codex accounts are supported. Grok, Gemini and
-   Copilot use device codes and still sign in with `gatefox login ID` on the server.
+   through the tunnel. Claude and Codex accounts work this way. A Gemini account
+   on the Antigravity CLI sends the browser to Google's page, which shows a code
+   instead of returning to this Mac. For it the command opens the link, asks for
+   that code in this terminal and sends it to the server over the same SSH
+   connection; nothing is tunnelled. Grok, the Gemini CLI and Copilot still sign
+   in with `gatefox login ID` on the server.
 3. **Right account only.** Without `--account-email`, the server accepts only the
    account that was signed in there before. A browser holding another account
    gets that login signed out again, and the command fails naming both addresses.
@@ -84,9 +95,13 @@ waits for a person:
    moves that file into the account's Keychain entry before it next runs Claude.
 
 The server half is `gatefox login ID --remote`, which prints one JSON line per
-step (`open` with `url` and `port`, then `done` with `email`, or `error`). The
+step (`open` with `url` and `port`, or `paste` with `url`, then `done` with
+`email`, or `error`). After `paste` it reads exactly one line, the code, from its
+standard input. A Gemini sign-in with `--account-email` that lands on another
+Google account puts the previous login back and fails. The
 laptop half validates that the link is HTTPS and sends the browser back to a
-loopback port of 1024 or higher before opening anything.
+loopback port of 1024 or higher, or that a `paste` link is an
+`https://accounts.google.com/o/oauth2/` link, before opening anything.
 
 ## The notification
 

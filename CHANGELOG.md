@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.5.1 — 2026-12-04
+
+- Gemini accounts on the Antigravity CLI can be signed in from the Mac you are using: `gatefox login gemini --host SERVER` opens the Google link here, asks for the code the page shows in this terminal, and sends it to the server's waiting sign-in over the same SSH connection. Until now the code had to be typed on the server. With `--account-email`, another Google account is refused and the previous login is kept. The account watch also keeps idle Antigravity logins alive: a token file untouched for three days gets `agy models`, which renews the Google token without spending model quota, and "Please sign in" from it flags the account. See `docs/account-watch.md`. Thanks to Edi for asking for it.
+
 ## 2.5.0 — 2026-12-04
 
 - An engine connection that stops answering no longer sends one GlitchTip exception for every request waiting on it (HARNESS-GATEWAY-6 and -18, 146 events since 13 October). Every request on such a connection expires after the same 120 seconds, so a sidebar of 66 chats produced 44 exceptions in one second from one adapter on 1 December. The request still fails with the same text, and the connection now reports its first timeout once as `engine_timeout` and records each one as `engine_request_timeout`; an adapter start that fails the same way is not reported a second time. Socket connect timeouts (HARNESS-GATEWAY-19 and -1A) stay reported, and "socket is not open" (HARNESS-GATEWAY-17) was already fixed in 2.3.9. See `docs/engine-exits.md`.

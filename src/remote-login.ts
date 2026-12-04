@@ -9,6 +9,7 @@ import { signIn, readCredentials } from "./auth/chatgpt.js";
 import { accountEmail } from "./availability/quota.js";
 import { claudeEnvironment } from "./providers/claude-environment.js";
 import { adoptClaudeFallbackCredentials } from "./providers/claude-keychain.js";
+import { antigravityLoginPiped } from "./providers/antigravity-home.js";
 import { providerCommand } from "./provider-tool-runtime.js";
 
 /**
@@ -19,6 +20,8 @@ import { providerCommand } from "./provider-tool-runtime.js";
  */
 export type RemoteLoginEvent =
   | { event: "open"; url: string; port: number }
+  /** A sign-in whose browser shows a code instead of returning to this Mac: the laptop sends the code back on stdin. */
+  | { event: "paste"; url: string }
   | { event: "done"; email?: string }
   | { event: "error"; message: string };
 
@@ -41,9 +44,15 @@ export function callbackPort(url: string): number | undefined {
   } catch { return; }
 }
 
+/** A Google sign-in link for Antigravity, and nothing else: the laptop opens only this. */
+export function googleSignInLink(url: string): boolean {
+  try { const parsed = new URL(url); return parsed.protocol === "https:" && parsed.hostname === "accounts.google.com" && parsed.pathname.startsWith("/o/oauth2/"); }
+  catch { return false; }
+}
+
 /** Server half: run the account's sign-in and report each step as one JSON line. */
 export async function serveRemoteLogin(provider: ProviderConfig, expectedEmail: string | undefined,
-  emit: (event: RemoteLoginEvent) => void, signal?: AbortSignal): Promise<void> {
+  emit: (event: RemoteLoginEvent) => void, signal?: AbortSignal, readCode?: () => Promise<string>): Promise<void> {
   if (expectedEmail !== undefined && !emailPattern.test(expectedEmail)) throw new Error("Requested account email is invalid");
   if (provider.type === "codex-subscription") {
     if (!provider.credentialFile) throw new Error(`${provider.id}: no GateFox credential to sign in`);
@@ -56,7 +65,15 @@ export async function serveRemoteLogin(provider: ProviderConfig, expectedEmail: 
     emit({ event: "done", email: await accountEmail(provider) }); return;
   }
   if (provider.type === "claude-subscription") { await claudeRemoteLogin(provider, expectedEmail, emit, signal); return; }
-  throw new Error(`${provider.id}: remote sign-in supports Claude and Codex accounts; sign in to ${provider.type} on that Mac`);
+  if (provider.type === "gemini-subscription" && provider.geminiCli === "antigravity" && provider.geminiHome) {
+    // Google sends the browser to a page that shows a code, so nothing can be tunnelled; the code comes back on stdin.
+    if (!readCode) throw new Error(`${provider.id}: Gemini remote sign-in needs the code channel`);
+    const email = await antigravityLoginPiped(provider.geminiHome, { signal, expectedEmail,
+      onUrl: url => { if (!googleSignInLink(url)) throw new Error("Antigravity offered an unexpected sign-in link"); emit({ event: "paste", url }); },
+      code: readCode });
+    emit({ event: "done", email }); return;
+  }
+  throw new Error(`${provider.id}: remote sign-in supports Claude, Codex and Antigravity Gemini accounts; sign in to ${provider.type} on that Mac`);
 }
 
 async function claudeRemoteLogin(provider: ProviderConfig, expectedEmail: string | undefined, emit: (event: RemoteLoginEvent) => void, signal?: AbortSignal): Promise<void> {
@@ -110,6 +127,8 @@ export interface RemoteLoginDeps {
   openUrl?: (url: string) => Promise<void>;
   waitForPort?: (port: number) => Promise<boolean>;
   log?: (line: string) => void;
+  /** Asks the person at this Mac for the code the browser shows. */
+  askCode?: (prompt: string) => Promise<string>;
 }
 
 /** Laptop half: drive the server's sign-in, forward its callback port, and open the link here. */
@@ -117,7 +136,7 @@ export async function remoteLogin(host: string, providerId: string, expectedEmai
   if (!hostPattern.test(host) || host.startsWith("-")) throw new Error("SSH host is invalid");
   const run = deps.spawn ?? spawn; const log = deps.log ?? (line => process.stderr.write(`${line}\n`));
   const ssh = ["-o", "BatchMode=yes", "-o", "RequestTTY=no", "-o", "RemoteCommand=none"];
-  const remote = run("ssh", [...ssh, host, remoteLoginCommand(providerId, expectedEmail)], { stdio: ["ignore", "pipe", "pipe"] });
+  const remote = run("ssh", [...ssh, host, remoteLoginCommand(providerId, expectedEmail)], { stdio: ["pipe", "pipe", "pipe"] });
   let tunnel: ChildProcess | undefined; let result: RemoteLoginEvent | undefined; let stderr = "";
   remote.stderr?.setEncoding("utf8"); remote.stderr?.on("data", chunk => { if (stderr.length < 4096) stderr += chunk; });
   try {
@@ -130,11 +149,23 @@ export async function remoteLogin(host: string, providerId: string, expectedEmai
         if (!await (deps.waitForPort ?? waitForPort)(event.port)) throw new Error(`Could not forward port ${event.port} from ${host}; is it in use on this Mac?`);
         log(`Approve the sign-in in your browser. ${providerId} on ${host} finishes by itself.`);
         await (deps.openUrl ?? openUrl)(event.url);
+      } else if (event.event === "paste") {
+        if (!googleSignInLink(event.url) || tunnel) throw new Error("Server sent an unexpected sign-in link");
+        log(`Sign in with Google in your browser, then paste the code the page shows. ${providerId} on ${host} saves it by itself.`);
+        await (deps.openUrl ?? openUrl)(event.url);
+        const code = (await (deps.askCode ?? askCode)("Code: ")).trim();
+        if (!code || code.length > 4096 || /[\r\n]/.test(code)) throw new Error("The code is empty or not one line");
+        remote.stdin?.write(`${code}\n`);
       } else { result = event; break; }
     }
   } finally { tunnel?.kill("SIGTERM"); if (remote.exitCode === null) remote.kill("SIGTERM"); }
   if (result?.event === "done") return result.email;
   throw new Error(result?.event === "error" ? result.message : `Remote sign-in on ${host} ended without finishing${stderr.trim() ? `: ${stderr.trim().split("\n").at(-1)}` : ""}`);
+}
+
+async function askCode(prompt: string): Promise<string> {
+  const reader = createInterface({ input: process.stdin, output: process.stderr });
+  try { return await new Promise<string>(resolve => reader.question(prompt, resolve)); } finally { reader.close(); }
 }
 
 async function waitForPort(port: number): Promise<boolean> {

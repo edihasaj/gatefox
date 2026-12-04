@@ -11,7 +11,7 @@ import { claudeAuthenticationFailure } from "../providers/claude-auth.js";
 import { providerCommand } from "../provider-tool-runtime.js";
 import { hasGrokLogin } from "../providers/grok-home.js";
 import { hasGeminiLogin } from "../providers/gemini-home.js";
-import { hasAntigravityLogin } from "../providers/antigravity-home.js";
+import { antigravityCommand, antigravityEnv, antigravityTokenFile, hasAntigravityLogin } from "../providers/antigravity-home.js";
 
 /**
  * One account's sign-in, as far as a background check can tell without spending model quota on a healthy
@@ -27,6 +27,7 @@ export interface CheckOptions {
   now?: number;
   security?: SecurityRunner;
   ping?: (provider: ProviderConfig) => Promise<AccountCheck>;
+  pingGemini?: (provider: ProviderConfig) => Promise<AccountCheck>;
   refreshCodex?: (path: string) => Promise<unknown>;
 }
 
@@ -39,7 +40,8 @@ export async function checkAccount(config: GatewayConfig, provider: ProviderConf
     case "claude-subscription": return checkClaude(provider, options);
     case "grok-subscription": return await hasGrokLogin(provider.grokHome) ? ok("present") : lost("no_login");
     // An Antigravity account keeps its login in its own token file, not the Gemini CLI's credential file.
-    case "gemini-subscription": return await (provider.geminiCli === "antigravity" ? hasAntigravityLogin : hasGeminiLogin)(provider.geminiHome) ? ok("present") : lost("no_login");
+    case "gemini-subscription": return provider.geminiCli === "antigravity" ? checkAntigravity(provider, options)
+      : await hasGeminiLogin(provider.geminiHome) ? ok("present") : lost("no_login");
     // Copilot and API keys have no background signal; only a real request can report them.
     default: return { state: "unknown", reason: "request_only" };
   }
@@ -108,3 +110,31 @@ export async function pingClaude(provider: ProviderConfig): Promise<AccountCheck
 }
 
 const definiteLogin = (result: Record<string, unknown>) => typeof result.result === "string" && /not logged in|please run \/login|oauth|token/i.test(result.result);
+
+/**
+ * The Antigravity CLI renews its Google token whenever it talks to Google. An account whose token file nobody touched for
+ * three days gets `agy models`, which renews and saves the token without spending model quota (checked 4 December 2026).
+ */
+async function checkAntigravity(provider: ProviderConfig, options: CheckOptions): Promise<AccountCheck> {
+  if (!await hasAntigravityLogin(provider.geminiHome)) return lost("no_login");
+  const changed = await stat(antigravityTokenFile(provider.geminiHome!)).then(info => info.mtimeMs, () => 0);
+  const idle = (options.now ?? Date.now()) - changed >= idleKeepAliveMs;
+  if (!idle && !options.suspect) return ok("recent");
+  if (!options.awake) return unknown("waiting_for_awake");
+  return (options.pingGemini ?? pingAntigravity)(provider);
+}
+
+export async function pingAntigravity(provider: ProviderConfig): Promise<AccountCheck> {
+  try {
+    const home = provider.geminiHome!; const command = await antigravityCommand();
+    const { code, output } = await new Promise<{ code: number | null; output: string }>((resolve, reject) => {
+      const child = spawn(command, ["models"], { cwd: home, env: antigravityEnv(home), stdio: ["ignore", "pipe", "pipe"] });
+      let text = ""; const add = (chunk: Buffer) => { if (text.length < 16 * 1024) text += chunk.toString("utf8"); };
+      child.stdout.on("data", add); child.stderr.on("data", add);
+      const timer = setTimeout(() => child.kill("SIGTERM"), 120_000);
+      child.once("error", reject); child.once("close", status => { clearTimeout(timer); resolve({ code: status, output: text }); });
+    });
+    if (code === 0) return ok("ping");
+    return /please sign in|not signed in|invalid_grant|token has been (expired|revoked)/i.test(output) ? lost("session_expired") : unknown("ping_failed");
+  } catch { return unknown("ping_failed"); }
+}
