@@ -132,7 +132,13 @@ running, or that cannot read an engine, starts that watch again. The watch canno
 throwaway chat's turn that starts and ends entirely between two checks, which run about
 every 2 minutes. A saved chat with a real `updatedAt` whose turn list fails is not
 watched: it ended its newest turn no later than its `updatedAt`. A chat or a status the
-check cannot read, or more than 256 loaded chats in one engine, counts as not quiet. A
+check cannot read, or more than 256 loaded chats in one engine, counts as not quiet. An
+engine or chat status that stays unreadable at every check for 30 minutes stops counting
+(`execution_host_unreadable_released`): with no readable turn running and no background
+terminal the host then moves anyway, because one chat whose status an engine could no
+longer read held macbook-server's host on an older release for a day, while its new
+chats failed with `sdk_invalid`. Each engine is read on its own, so one that cannot be
+read never hides a turn running in another. A
 chat that was running at the previous check and is not now (its turn ended, the chat was
 unloaded, or its engine exited) counts as having ended at this check. Each reason a
 quiet attempt waited is logged once per pending release as `self_upgrade_waiting`
