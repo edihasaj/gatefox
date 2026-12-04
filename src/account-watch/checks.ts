@@ -11,6 +11,7 @@ import { claudeAuthenticationFailure } from "../providers/claude-auth.js";
 import { providerCommand } from "../provider-tool-runtime.js";
 import { hasGrokLogin } from "../providers/grok-home.js";
 import { hasGeminiLogin } from "../providers/gemini-home.js";
+import { hasAntigravityLogin } from "../providers/antigravity-home.js";
 
 /**
  * One account's sign-in, as far as a background check can tell without spending model quota on a healthy
@@ -37,7 +38,8 @@ export async function checkAccount(config: GatewayConfig, provider: ProviderConf
     case "codex-subscription": return checkCodex(config, provider, options);
     case "claude-subscription": return checkClaude(provider, options);
     case "grok-subscription": return await hasGrokLogin(provider.grokHome) ? ok("present") : lost("no_login");
-    case "gemini-subscription": return await hasGeminiLogin(provider.geminiHome) ? ok("present") : lost("no_login");
+    // An Antigravity account keeps its login in its own token file, not the Gemini CLI's credential file.
+    case "gemini-subscription": return await (provider.geminiCli === "antigravity" ? hasAntigravityLogin : hasGeminiLogin)(provider.geminiHome) ? ok("present") : lost("no_login");
     // Copilot and API keys have no background signal; only a real request can report them.
     default: return { state: "unknown", reason: "request_only" };
   }
