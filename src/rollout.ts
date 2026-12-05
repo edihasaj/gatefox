@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 import { loadConfig, type GatewayConfig } from "./config.js";
 import { executionHostHome } from "./execution-host-storage.js";
 import { ExecutionHostClient } from "./execution-host-client.js";
-import { executionProbeReportValid, type ScrubbedExecutionProbeReport } from "./execution-probe.js";
+import { executionProbeReportValid, executionProbeTimeoutMs, type ScrubbedExecutionProbeReport } from "./execution-probe.js";
 import { statusFields } from "./health-checks.js";
 import { configPath } from "./paths.js";
 import { readServicePlan, serviceExecutionPaths, serviceStatusPath, type ServicePlan } from "./service-plan.js";
@@ -193,7 +193,7 @@ async function readHost(input: { configPath: string; plan: ServicePlan; verify: 
       const raw = await socket.request("execution/status", {});
       let status = hostStatus(raw);
       if (!status) return {};
-      const probed = input.verify ? await socket.request("execution/probe", {}) : undefined;
+      const probed = input.verify ? await socket.request("execution/probe", {}, executionProbeTimeoutMs + 30_000) : undefined;
       // The canary itself observes an identity twice; read status once more after it
       // returns so a concurrently acquired catalog cannot make a pre-probe snapshot
       // look current.
