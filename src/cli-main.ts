@@ -15,6 +15,7 @@ import { signIn } from "./auth/chatgpt.js";
 import { knownContextWindows, modelCatalog, discoverModels, loadDiscoveredModels } from "./catalog.js";
 import { codexSettings, remoteCodexSettings, readClientToken } from "./codex-config.js";
 import { claudeSettings, remoteClaudeSettings } from "./claude-config.js";
+import { claudeDoctorRow, type ClaudeAuthStatus } from "./claude-doctor.js";
 import { codexShim } from "./codex-shim.js";
 import { readTelemetry, telemetry } from "./telemetry.js";
 import { stopServing } from "./serve-shutdown.js";
@@ -290,12 +291,13 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
         catch { return { id: provider.id, ready: false, detail: "Copilot CLI, subscription login, or SDK protocol 3 unavailable" }; }
       }
       if (provider.type === "claude-subscription") {
+        let status: ClaudeAuthStatus | undefined;
         try {
           const command = await providerCommand("claude");
           const { stdout } = await exec(command, ["auth", "status", "--json"], { timeout: 10000, env: { ...process.env, ANTHROPIC_API_KEY: undefined, ANTHROPIC_AUTH_TOKEN: undefined, CLAUDE_CODE_OAUTH_TOKEN: undefined, DISABLE_AUTOUPDATER: "1", ...(provider.authDirectory ? { CLAUDE_CONFIG_DIR: provider.authDirectory } : {}) } });
-          const status = JSON.parse(stdout) as { loggedIn?: boolean; authMethod?: string };
-          return { id: provider.id, ready: status.loggedIn === true && status.authMethod === "claude.ai", detail: "Claude subscription login" };
-        } catch { return { id: provider.id, ready: false, detail: "Claude CLI or subscription login unavailable" }; }
+          status = JSON.parse(stdout) as ClaudeAuthStatus;
+        } catch { /* A signed-out CLI exits non-zero; the Keychain lookup below decides. */ }
+        return { id: provider.id, ...await claudeDoctorRow(status, provider.authDirectory) };
       }
       const api = ["responses-api", "anthropic-api", "chat-completions-api"].includes(provider.type);
       const ready = provider.credentialFile ? await stat(provider.credentialFile).then(() => true, () => false) : Boolean(process.env[provider.apiKeyEnv!]);

@@ -311,11 +311,11 @@ test("private Fast preferences survive connections and preserve explicit chat re
   assert.equal(calls.at(-1)!.params.serviceTier, "flex"); assert.equal((calls.at(-1)!.params.config as ObjectValue).service_tier, "default");
 });
 
-test("declared gateway defaults apply only to new gateway chats and never override explicit Standard", async () => {
+test("a declared provider default never selects Fast; only an explicit choice or the user's saved default does", async () => {
   const { config, backend, calls } = await fastFixture();
   config.providers[1].modelMetadata!["codex/model"].defaultServiceTier = "priority";
   const router = new AppServerRouter(config, backend); await router.initialize();
-  await router.request("thread/start", { model: "codex/model" }); assert.equal(calls.at(-1)!.params.serviceTier, "priority");
+  await router.request("thread/start", { model: "codex/model" }); assert.notEqual(calls.at(-1)!.params.serviceTier, "priority");
   await router.request("thread/start", { model: "codex/model", serviceTier: null }); assert.equal(calls.at(-1)!.params.serviceTier, null);
   await router.request("thread/resume", { threadId: "persisted" }); assert.equal(Object.hasOwn(calls.at(-1)!.params, "serviceTier"), false);
   await router.request("thread/start", { model: "native" }); assert.equal(Object.hasOwn(calls.at(-1)!.params, "serviceTier"), false);

@@ -191,15 +191,27 @@ test("Unix RPC failed callbacks return fixed server errors with original IDs and
   } finally { client.stop(); await client.exited; await flushTelemetry(); await f.close(); await state.remove(); }
 });
 
-test("Unix RPC rejects a notification flood while a handler is blocked", { skip: process.platform === "win32", timeout: 30000 }, async () => {
-  const f = await fixture(() => {}); let release!: () => void;
+// The 256-notification queue limit used to fail the connection, which took every chat sharing that engine down with it
+// (HARNESS-GATEWAY-1B). A backlog now waits for the handler instead, and the engine keeps answering requests meanwhile.
+test("Unix RPC delivers a notification backlog behind a blocked handler without ending the connection", { skip: process.platform === "win32", timeout: 30000 }, async () => {
+  const f = await fixture(); let release!: () => void;
   const blocked = new Promise<void>(resolve => { release = resolve; });
-  const client = new SocketAppServerConnection(f.path, async () => blocked);
+  const seen: number[] = [];
+  const client = new SocketAppServerConnection(f.path, async message => {
+    seen.push((message.params as { i: number }).i);
+    await blocked;
+  });
   try {
     await client.ready;
-    const pending = client.request("held", {}); const rejection = assert.rejects(pending, /message queue is full/);
+    const pending = client.request("held", {});
     for (let i = 0; i < 257; i++) f.sockets[0].send(JSON.stringify({ method: "notification", params: { i } }));
-    await rejection; await client.exited; assert.equal(client.closed, true);
+    // A response does not queue behind a wedged notification handler, so the request is answered while 256 wait.
+    assert.deepEqual(await pending, { client: 1, method: "held" }, "a backlog does not end the engine's shared connection");
+    assert.equal(client.closed, false, "a slow reader is not a transport fault");
+    release();
+    await until(() => seen.length === 257);
+    assert.deepEqual(seen, [...Array(257).keys()], "the backlog is still delivered, in order");
+    assert.deepEqual(await client.request("after", {}), { client: 1, method: "after" }, "the connection still serves afterwards");
   } finally { release(); client.stop(); await client.exited; await f.close(); }
 });
 

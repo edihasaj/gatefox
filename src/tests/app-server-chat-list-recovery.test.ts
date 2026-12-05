@@ -148,3 +148,32 @@ test("a newer observed SDK status wins over a late recovery read and stop preven
     await bridge.stop(); assert.equal(events.length, 0);
   } finally { await bridge.stop(); }
 });
+
+// HARNESS-GATEWAY-4: the chat list stopped an engine socket whose deadline had passed while it was still opening. The
+// start request it had already sent then rejected with "Codex app-server is closed" and no caller was watching it, so
+// the adapter ended on an unhandled rejection (206 events; the crash spool named SocketAppServerConnection.stop).
+test("an engine start abandoned at its deadline leaves no rejection unobserved", async () => {
+  const rejections: unknown[] = [];
+  const watch = (reason: unknown): void => { rejections.push(reason); };
+  process.on("unhandledRejection", watch);
+  let burnt = false;
+  const bridge = new AppServerChatList({
+    sources: async () => [{ record: { revision, socketPath: "/unused", aliases: ["gateway/model"] } }],
+    initialized: () => ({}), emit: async () => {}, intervalMs: 60000, timeoutMs: 300,
+    connection: () => {
+      const gone = { closed: false };
+      const connection = {
+        get closed(): boolean { return gone.closed; },
+        ready: Promise.resolve(), send(): void {}, stop(): void { gone.closed = true; },
+        async request(): Promise<Message> { if (gone.closed) throw new Error("Codex app-server is closed"); return {}; },
+      };
+      if (!burnt) { burnt = true; const until = Date.now() + 400; while (Date.now() < until) { /* a loaded Mac stalled the open */ } }
+      return connection as never;
+    },
+  });
+  try {
+    await bridge.hydrate({ data: [row("gateway")], nextCursor: null });
+    await sleep(60); // Long enough for the abandoned start to reject and for Node to notice an unobserved rejection.
+  } finally { await bridge.stop(); process.off("unhandledRejection", watch); }
+  assert.deepEqual(rejections.map(reason => String(reason)), [], "a start nobody waits for is still observed");
+});

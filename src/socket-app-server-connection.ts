@@ -7,6 +7,17 @@ import { reportException } from "./error-report.js";
 
 const FRAME_LIMIT = 16 * 1024 * 1024;
 const PENDING_LIMIT = 256;
+/**
+ * What one queued notification is charged beyond its own bytes. A queued notification is not its frame: it keeps the
+ * parsed object, the dispatch closure, and the promise chain it joins, which is far more than a small frame weighs —
+ * measured at roughly 50 times the wire size for 17-byte notifications. Without the count limit the queue would hold
+ * a hundred thousand of them inside the byte limit and grow the adapter's heap into the hundreds of megabytes, so the
+ * queue is charged for what it retains. At this allowance the queue still absorbs about 4000 notifications behind a
+ * slow reader — sixteen times the backlog that used to break the connection — and then ends it.
+ */
+const QUEUE_ENTRY_OVERHEAD = 4096;
+/** How long the local engine gets to accept the connection and answer the upgrade. */
+const CONNECT_TIMEOUT_MS = 10000;
 type Pending = { resolve: (value: Message) => void; reject: (error: Error) => void; timer: NodeJS.Timeout };
 type Exit = { code: number | null; signal: NodeJS.Signals | null };
 
@@ -22,6 +33,10 @@ export class SocketAppServerConnection {
   private readonly timeouts = { reported: false };
   private connectTimer?: NodeJS.Timeout;
   private closeTimer?: NodeJS.Timeout;
+  /** Whether the websocket handshake completed; until then the transport was never established. */
+  private opened = false;
+  /** A notification backlog is recorded once while the handler catches up, and again if a new one forms. */
+  private backlogged = false;
   private readonly requests = new Map<Id, Pending>();
   private readonly queued: string[] = [];
   private queuedBytes = 0;
@@ -36,21 +51,26 @@ export class SocketAppServerConnection {
   closed = false;
 
   constructor(socketPath: string, private readonly onMessage: (message: Message) => Promise<void>, private readonly onExit: (connection: SocketAppServerConnection) => void = () => {},
-    private readonly options: { drainOnClose?: boolean } = {}) {
+    private readonly options: { drainOnClose?: boolean; connectTimeoutMs?: number } = {}) {
     if (!isAbsolute(socketPath) || /[:\0]/u.test(socketPath)) throw new Error("Codex app-server socket path must be absolute and contain no colon or NUL");
+    const connectTimeoutMs = this.options.connectTimeoutMs ?? CONNECT_TIMEOUT_MS;
     this.ready = new Promise((resolve, reject) => { this.resolveReady = resolve; this.rejectReady = reject; });
     // A caller may use request() without awaiting ready; transport failure must still be handled.
     void this.ready.catch(() => {});
     this.exited = new Promise(resolve => { this.resolveExit = resolve; });
     const urlPath = socketPath.split("/").map(part => encodeURIComponent(part)).join("/");
     this.socket = new WebSocket(`ws+unix://${urlPath}:/`, {
-      maxPayload: FRAME_LIMIT, perMessageDeflate: false, handshakeTimeout: 10000,
+      maxPayload: FRAME_LIMIT, perMessageDeflate: false, handshakeTimeout: connectTimeoutMs,
       // URL parsing escapes spaces/non-ASCII; the actual Unix path must retain its bytes.
       createConnection: () => connect(socketPath),
     });
-    this.connectTimer = setTimeout(() => this.fail("Codex app-server socket connection timed out"), 10000).unref();
+    // A local socket that never accepts is an engine that is not answering, the same expected condition as one that
+    // refuses the connection, so it is recorded rather than reported. Clients keep the exact text they saw before.
+    this.connectTimer = setTimeout(() => this.fail("Codex app-server socket connection timed out",
+      new EngineUnavailableError("ETIMEDOUT", "Codex app-server socket connection timed out")), connectTimeoutMs).unref();
     this.socket.once("open", () => {
       clearTimeout(this.connectTimer);
+      this.opened = true;
       if (this.stopping) { this.socket.close(); return; }
       this.resolveReady();
       const queued = this.queued.splice(0); this.queuedBytes = 0;
@@ -58,7 +78,7 @@ export class SocketAppServerConnection {
       catch { this.fail("Codex app-server socket send failed"); }
     });
     this.socket.on("message", (data, binary) => this.receive(data, binary));
-    this.socket.on("error", error => this.fail("Codex app-server socket failed", EngineUnavailableError.fromSocketError(error)));
+    this.socket.on("error", error => this.fail("Codex app-server socket failed", EngineUnavailableError.fromSocketError(error, this.opened ? undefined : "connect")));
     this.socket.once("close", code => this.finish(code));
   }
   /** Natural close may precede forwarding of already-received terminal events. */
@@ -116,8 +136,17 @@ export class SocketAppServerConnection {
       message = object(value);
     } catch { this.fail("Codex app-server returned invalid JSON"); return; }
     if (typeof message.method === "string") {
-      if (this.incomingCount >= PENDING_LIMIT || this.incomingBytes + buffer.length > FRAME_LIMIT) { this.fail("Codex app-server message queue is full"); return; }
-      this.incomingCount++; this.incomingBytes += buffer.length;
+      // The byte limit is memory safety and still ends the connection. The 256-notification limit only says the
+      // handler is behind — usually a desktop client that stopped reading — and tearing down the shared engine
+      // connection for it failed every chat on that engine, so a backlog is recorded while the queue drains. What the
+      // queue may hold is still bounded, because each entry is charged what it retains and not only what it weighed.
+      const charge = buffer.length + QUEUE_ENTRY_OVERHEAD;
+      if (this.incomingBytes + charge > FRAME_LIMIT) { this.fail("Codex app-server message queue is full"); return; }
+      if (this.incomingCount >= PENDING_LIMIT && !this.backlogged) {
+        this.backlogged = true;
+        telemetry("engine_message_backlog", { transport: "socket", queued: this.incomingCount, bytes: this.incomingBytes });
+      }
+      this.incomingCount++; this.incomingBytes += charge;
       this.dispatch = this.dispatch.then(async () => { if (!this.stopping && (!this.closed || this.options.drainOnClose)) await this.onMessage(message); })
         .catch(error => {
           // A callback failure does not establish that the shared transport or engine failed, and a client that left
@@ -130,7 +159,10 @@ export class SocketAppServerConnection {
             catch { this.fail("Codex app-server socket send failed"); }
           }
         })
-        .finally(() => { this.incomingCount--; this.incomingBytes -= buffer.length; });
+        .finally(() => {
+          this.incomingCount--; this.incomingBytes -= charge;
+          if (this.incomingCount < PENDING_LIMIT) this.backlogged = false;
+        });
     } else if (isId(message.id)) {
       // Responses bypass notification dispatch: a handler may itself await an RPC request.
       const pending = this.requests.get(message.id);
