@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
+import type { Socket } from "node:net";
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +12,7 @@ import { AppServerExitedError, ClientDisconnectedError, EngineUnavailableError, 
 import { operationalStartFailure } from "../shim-session.js";
 import { SocketAppServerConnection } from "../socket-app-server-connection.js";
 import { startErrorReports } from "../error-report.js";
+import { configureTelemetry, readTelemetry } from "../telemetry.js";
 import { rpcRejection } from "../rpc-rejection.js";
 import { shortFolder } from "./short-folder.js";
 
@@ -18,7 +20,7 @@ type Report = { where: string; type: string; value: string };
 type Peer = { socket: WebSocket; message: Message };
 
 /** A GlitchTip stand-in that records every exception the connection reports. */
-async function collector(): Promise<{ reports: Report[]; settle(): Promise<void>; close(): Promise<void> }> {
+async function collector(): Promise<{ reports: Report[]; events: () => Promise<Array<{ event: string; [field: string]: unknown }>>; settle(): Promise<void>; close(): Promise<void> }> {
   const reports: Report[] = [];
   const server: Server = createServer(async (request, response) => {
     const chunks: Buffer[] = [];
@@ -32,8 +34,10 @@ async function collector(): Promise<{ reports: Report[]; settle(): Promise<void>
   await writeFile(join(state, "glitchtip.dsn"), `http://fixture@127.0.0.1:${(server.address() as { port: number }).port}/1`, { mode: 0o600 });
   process.env.GATEWAY_ERROR_REPORTS = "on";
   startErrorReports(state, "test");
+  configureTelemetry(state, "test");
   return {
     reports,
+    async events() { const { flushTelemetry } = await import("../telemetry.js"); await flushTelemetry(); return readTelemetry(state, Date.now() - 60000); },
     // Reports post in the background; a quiet period is how an absent report is told from a late one.
     async settle() { await delay(600); },
     async close() { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await rm(state, { recursive: true, force: true }); },
@@ -217,3 +221,110 @@ test("a request that is answered in time reports nothing, and a lost connection 
     assert.equal(new AppServerExitedError("Codex app-server socket closed") instanceof RequestTimeoutError, false);
   } finally { connection.stop(); await connection.exited; await f.close(); await sink.close(); }
 });
+
+// HARNESS-GATEWAY-19 and -1A: a local engine that never accepts the connection or never answers the upgrade is the
+// same expected condition as one that refuses it (seen on a loaded Mac), so it is recorded, not reported. The request
+// keeps the exact text and rejection class clients already saw.
+test("an engine that never accepts the connection is recorded as unavailable and reports nothing", { skip: process.platform === "win32", timeout: 30000 }, async () => {
+  const sink = await collector();
+  const folder = await shortFolder("gw-wsn-");
+  const path = join(folder.directory, "rpc.sock");
+  const server = createServer(); const opened: Socket[] = [];
+  server.on("connection", socket => opened.push(socket)); // Accepts the socket and never answers the upgrade.
+  server.listen(path); await once(server, "listening"); await chmod(path, 0o600);
+  const connection = new SocketAppServerConnection(path, async () => {}, () => {}, { connectTimeoutMs: 300 });
+  try {
+    const error = await connection.request("initialize", {}, 5000).then(() => undefined, (failure: unknown) => failure);
+    assert.ok(error instanceof EngineUnavailableError, String(error));
+    assert.equal((error as EngineUnavailableError).errno, "ETIMEDOUT");
+    assert.equal((error as Error).message, "Codex app-server socket connection timed out", "clients see the same text");
+    assert.equal(operationalStartFailure(error), true, "an adapter start does not report it either");
+    await connection.exited; await sink.settle();
+    assert.deepEqual(sink.reports, [], JSON.stringify(sink.reports));
+    assert.deepEqual((await sink.events()).filter(event => event.event === "engine_socket_unavailable").map(event => event.errno), ["ETIMEDOUT"]);
+  } finally {
+    for (const socket of opened) socket.destroy();
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    connection.stop(); await connection.exited; await folder.remove(); await sink.close();
+  }
+});
+
+test("an upgrade the engine answers badly is recorded as unavailable and reports nothing", { skip: process.platform === "win32", timeout: 30000 }, async () => {
+  const sink = await collector();
+  const folder = await shortFolder("gw-wsb-");
+  const path = join(folder.directory, "rpc.sock");
+  const server = createServer((request, response) => { response.writeHead(400).end("nope"); });
+  server.listen(path); await once(server, "listening"); await chmod(path, 0o600);
+  const connection = new SocketAppServerConnection(path, async () => {}, () => {}, { connectTimeoutMs: 5000 });
+  try {
+    const error = await connection.request("initialize", {}, 5000).then(() => undefined, (failure: unknown) => failure);
+    assert.ok(error instanceof EngineUnavailableError, String(error));
+    assert.equal((error as Error).message, "Codex app-server socket failed");
+    assert.equal(operationalStartFailure(error), true);
+    await connection.exited; await sink.settle();
+    assert.deepEqual(sink.reports, [], JSON.stringify(sink.reports));
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    connection.stop(); await connection.exited; await folder.remove(); await sink.close();
+  }
+});
+
+// HARNESS-GATEWAY-1B: a desktop client that stopped reading backed the notification queue up and the shared engine
+// connection was failed for it, which ended every chat that shared the engine.
+test("a notification backlog is recorded once and the shared connection stays up", { skip: process.platform === "win32", timeout: 30000 }, async () => {
+  const sink = await collector();
+  let release!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  const f = await engine(peer => {
+    if (peer.message.id !== undefined) { peer.socket.send(JSON.stringify({ id: peer.message.id, result: {} })); return; }
+    if (peer.message.method === "flood") for (let index = 0; index < 400; index++) peer.socket.send(JSON.stringify({ method: "note", params: { index } }));
+  });
+  let handled = 0;
+  const connection = new SocketAppServerConnection(f.path, async () => { handled++; await blocked; });
+  try {
+    connection.send({ method: "flood" });
+    await until(() => handled === 1); // One notification is in the handler; the other 399 wait behind it.
+    await delay(400);                  // Long enough for all of them to arrive at the connection.
+    assert.equal(connection.closed, false, "a slow client does not end the engine's shared connection");
+    release();
+    await until(() => handled === 400);
+    await connection.request("after", {}, 5000); // The connection still answers requests.
+    await sink.settle();
+    assert.deepEqual(sink.reports, [], JSON.stringify(sink.reports));
+    const backlogs = (await sink.events()).filter(event => event.event === "engine_message_backlog");
+    assert.equal(backlogs.length, 1, JSON.stringify(backlogs));
+    assert.equal(backlogs[0].transport, "socket");
+  } finally { release(); connection.stop(); await connection.exited; await f.close(); await sink.close(); }
+});
+
+// The backlog is bounded, because a queued notification costs more than the frame it arrived in: it keeps its parsed
+// object, its dispatch closure and the promise chain it joins. A reader that never returns is therefore still stopped
+// — by the charged queue limit rather than by the count that used to punish a merely slow client.
+test("a sustained notification flood still ends the connection at the charged queue limit", { skip: process.platform === "win32", timeout: 30000 }, async () => {
+  const sink = await collector();
+  let release!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  // The engine answers the flood and nothing else, so the request below can only be settled by the connection ending.
+  const f = await engine(peer => {
+    if (peer.message.method === "flood") for (let index = 0; index < 8000; index++) peer.socket.send(JSON.stringify({ method: "note", params: { index } }));
+  });
+  const connection = new SocketAppServerConnection(f.path, async () => { await blocked; });
+  try {
+    // The rejection is observed from the moment it exists: the overrun can land before this test awaits it.
+    const failure = connection.request("held", {}, 25000).then(() => undefined, (rejection: unknown) => rejection);
+    connection.send({ method: "flood" });
+    await until(() => connection.closed);
+    release();
+    const error = await failure;
+    assert.ok(error instanceof AppServerExitedError, String(error));
+    assert.equal((error as Error).message, "Codex app-server message queue is full", "the overrun, not a slow reader, ends it");
+    await connection.exited; await sink.settle();
+    // Reports are deduplicated per connection for the whole process, so this proves the overrun is one exception rather
+    // than one per message; the request above carries the text the overrun reported.
+    assert.ok(sink.reports.length <= 1, JSON.stringify(sink.reports));
+    const backlogs = (await sink.events()).filter(event => event.event === "engine_message_backlog");
+    assert.ok(backlogs.length >= 1, "the backlog is recorded before the limit ends the connection");
+    assert.ok(Number(backlogs[0].queued) >= 256, JSON.stringify(backlogs[0]));
+  } finally { release(); connection.stop(); await connection.exited; await f.close(); await sink.close(); }
+});
+

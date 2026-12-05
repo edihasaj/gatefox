@@ -43,12 +43,18 @@ const ENGINE_GONE = new Set(["ENOENT", "ECONNREFUSED", "ECONNRESET", "EPIPE"]);
  * The engine's socket is missing, refused the connection or reset it: the engine is restarting or gone. That is an
  * operational end like an exit, so neither the connection nor an adapter start reports it. The text stays the generic
  * socket failure so clients and `rpc_error` classification see no change; `errno` keeps the cause for diagnosis.
+ * A connection that never completed its handshake names its own text, because clients already saw that one.
  */
 export class EngineUnavailableError extends AppServerExitedError {
-  constructor(readonly errno: string) { super("Codex app-server socket failed"); }
-  static fromSocketError(error: unknown): EngineUnavailableError | undefined {
+  constructor(readonly errno: string, message = "Codex app-server socket failed") { super(message); }
+  static fromSocketError(error: unknown, phase?: "connect"): EngineUnavailableError | undefined {
     const code = (error as { code?: unknown } | null)?.code;
-    return typeof code === "string" && ENGINE_GONE.has(code) ? new EngineUnavailableError(code) : undefined;
+    if (typeof code === "string" && ENGINE_GONE.has(code)) return new EngineUnavailableError(code);
+    // Before the handshake completed there was never a transport to misbehave: a socket error means the local engine
+    // did not accept or answer the upgrade, which is the same expected condition as a missing or refused socket.
+    // Without a code the cause is the upgrade itself (a refused or malformed handshake), kept as `ENOTCONN`.
+    if (phase === "connect") return new EngineUnavailableError(typeof code === "string" ? code : "ENOTCONN");
+    return undefined;
   }
 }
 
