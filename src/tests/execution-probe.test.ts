@@ -4,7 +4,7 @@ import { access, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { ExecutionProbeManager, executionProbeChildRunner, executionProbeReportValid, type ExecutionProbeChildResult, type ExecutionProbeHostSnapshot } from "../execution-probe.js";
+import { ExecutionProbeManager, executionProbeChildRunner, executionProbeReportValid, executionProbeTimeoutMs, type ExecutionProbeChildResult, type ExecutionProbeHostSnapshot } from "../execution-probe.js";
 import type { GatewaySdkRuntime } from "../gateway-sdk-runtime.js";
 
 const runtime = (suffix = "a"): GatewaySdkRuntime => ({
@@ -206,4 +206,9 @@ test("execution probe cancellation reaps the fixed child's descendants", { skip:
     assert.equal(alive(pid), false, "the outer private process group reaped the SDK-like descendant");
     await assert.rejects(access(ownedRoot), { code: "ENOENT" }, "the manager removes its owned temporary root after reaping the group");
   } finally { await manager.close(); await rm(packageDirectory, { recursive: true, force: true }); }
+});
+
+test("the default probe deadline covers two busy-host runtime verifications and the canary", () => {
+  // Measured on a loaded macbook-server (5 December 2026): about 11 s per verification, three per probe, plus a 7 s canary.
+  assert.ok(executionProbeTimeoutMs >= 3 * 11_000 + 7_000 + 30_000, "a healthy busy host must not report child_timeout");
 });
