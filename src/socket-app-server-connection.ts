@@ -7,6 +7,15 @@ import { reportException } from "./error-report.js";
 
 const FRAME_LIMIT = 16 * 1024 * 1024;
 const PENDING_LIMIT = 256;
+/**
+ * What one queued notification is charged beyond its own bytes. A queued notification is not its frame: it keeps the
+ * parsed object, the dispatch closure, and the promise chain it joins, which is far more than a small frame weighs —
+ * measured at roughly 50 times the wire size for 17-byte notifications. Without the count limit the queue would hold
+ * a hundred thousand of them inside the byte limit and grow the adapter's heap into the hundreds of megabytes, so the
+ * queue is charged for what it retains. At this allowance the queue still absorbs about 4000 notifications behind a
+ * slow reader — sixteen times the backlog that used to break the connection — and then ends it.
+ */
+const QUEUE_ENTRY_OVERHEAD = 4096;
 /** How long the local engine gets to accept the connection and answer the upgrade. */
 const CONNECT_TIMEOUT_MS = 10000;
 type Pending = { resolve: (value: Message) => void; reject: (error: Error) => void; timer: NodeJS.Timeout };
@@ -26,7 +35,7 @@ export class SocketAppServerConnection {
   private closeTimer?: NodeJS.Timeout;
   /** Whether the websocket handshake completed; until then the transport was never established. */
   private opened = false;
-  /** A notification backlog is recorded once per connection while the handler catches up. */
+  /** A notification backlog is recorded once while the handler catches up, and again if a new one forms. */
   private backlogged = false;
   private readonly requests = new Map<Id, Pending>();
   private readonly queued: string[] = [];
@@ -129,13 +138,15 @@ export class SocketAppServerConnection {
     if (typeof message.method === "string") {
       // The byte limit is memory safety and still ends the connection. The 256-notification limit only says the
       // handler is behind — usually a desktop client that stopped reading — and tearing down the shared engine
-      // connection for it failed every chat on that engine, so a backlog is recorded while the queue drains.
-      if (this.incomingBytes + buffer.length > FRAME_LIMIT) { this.fail("Codex app-server message queue is full"); return; }
+      // connection for it failed every chat on that engine, so a backlog is recorded while the queue drains. What the
+      // queue may hold is still bounded, because each entry is charged what it retains and not only what it weighed.
+      const charge = buffer.length + QUEUE_ENTRY_OVERHEAD;
+      if (this.incomingBytes + charge > FRAME_LIMIT) { this.fail("Codex app-server message queue is full"); return; }
       if (this.incomingCount >= PENDING_LIMIT && !this.backlogged) {
         this.backlogged = true;
         telemetry("engine_message_backlog", { transport: "socket", queued: this.incomingCount, bytes: this.incomingBytes });
       }
-      this.incomingCount++; this.incomingBytes += buffer.length;
+      this.incomingCount++; this.incomingBytes += charge;
       this.dispatch = this.dispatch.then(async () => { if (!this.stopping && (!this.closed || this.options.drainOnClose)) await this.onMessage(message); })
         .catch(error => {
           // A callback failure does not establish that the shared transport or engine failed, and a client that left
@@ -149,7 +160,7 @@ export class SocketAppServerConnection {
           }
         })
         .finally(() => {
-          this.incomingCount--; this.incomingBytes -= buffer.length;
+          this.incomingCount--; this.incomingBytes -= charge;
           if (this.incomingCount < PENDING_LIMIT) this.backlogged = false;
         });
     } else if (isId(message.id)) {

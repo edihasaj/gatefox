@@ -297,3 +297,34 @@ test("a notification backlog is recorded once and the shared connection stays up
   } finally { release(); connection.stop(); await connection.exited; await f.close(); await sink.close(); }
 });
 
+// The backlog is bounded, because a queued notification costs more than the frame it arrived in: it keeps its parsed
+// object, its dispatch closure and the promise chain it joins. A reader that never returns is therefore still stopped
+// — by the charged queue limit rather than by the count that used to punish a merely slow client.
+test("a sustained notification flood still ends the connection at the charged queue limit", { skip: process.platform === "win32", timeout: 30000 }, async () => {
+  const sink = await collector();
+  let release!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  // The engine answers the flood and nothing else, so the request below can only be settled by the connection ending.
+  const f = await engine(peer => {
+    if (peer.message.method === "flood") for (let index = 0; index < 8000; index++) peer.socket.send(JSON.stringify({ method: "note", params: { index } }));
+  });
+  const connection = new SocketAppServerConnection(f.path, async () => { await blocked; });
+  try {
+    // The rejection is observed from the moment it exists: the overrun can land before this test awaits it.
+    const failure = connection.request("held", {}, 25000).then(() => undefined, (rejection: unknown) => rejection);
+    connection.send({ method: "flood" });
+    await until(() => connection.closed);
+    release();
+    const error = await failure;
+    assert.ok(error instanceof AppServerExitedError, String(error));
+    assert.equal((error as Error).message, "Codex app-server message queue is full", "the overrun, not a slow reader, ends it");
+    await connection.exited; await sink.settle();
+    // Reports are deduplicated per connection for the whole process, so this proves the overrun is one exception rather
+    // than one per message; the request above carries the text the overrun reported.
+    assert.ok(sink.reports.length <= 1, JSON.stringify(sink.reports));
+    const backlogs = (await sink.events()).filter(event => event.event === "engine_message_backlog");
+    assert.ok(backlogs.length >= 1, "the backlog is recorded before the limit ends the connection");
+    assert.ok(Number(backlogs[0].queued) >= 256, JSON.stringify(backlogs[0]));
+  } finally { release(); connection.stop(); await connection.exited; await f.close(); await sink.close(); }
+});
+
