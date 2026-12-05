@@ -42,7 +42,9 @@ export function modelCatalog(config: GatewayConfig): { models: Array<Record<stri
       [tokenizerFamilyField]: tokenFamily(provider.models[alias]),
       // A superseded automatic model stays routable and in the full catalog, only marked `hide` for the picker.
       visibility: pickerHidden(metadata) ? "hide" : "list", supported_in_api: true, availability_nux: null, upgrade: null,
-      ...publicServiceTierFields(readServiceTierMetadata(metadata)),
+      // Fast is offered, never preselected: a provider's default tier (OpenAI marks some account models Fast by default)
+      // would start new chats Fast without the user choosing it, so every gateway row defaults to Standard.
+      ...publicServiceTierFields({ ...readServiceTierMetadata(metadata), defaultServiceTier: null }),
       supported_reasoning_levels: efforts.map(effort => ({ effort, description: `${effort} reasoning effort` })),
       default_reasoning_level: efforts.includes(preferred) ? preferred : efforts[0] || null,
       default_reasoning_summary: efforts.length ? "auto" : "none", supports_reasoning_summary_parameter: efforts.length > 0,
@@ -94,8 +96,10 @@ export async function discoverModels(provider: ProviderConfig, options: AccessTo
     const id = model.slug || model.id;
     if (typeof id !== "string" || !id) throw new Error("Provider returned an invalid model ID");
     const levels = model.supported_reasoning_levels as Array<{ effort: string }> | undefined;
+    // The provider's default tier is validated, then not kept: Standard is the only default (see modelCatalog).
+    const { defaultServiceTier: _providerDefault, ...tiers } = readPublicServiceTierMetadata(model);
     return { model: id, metadata: {
-      ...readPublicServiceTierMetadata(model),
+      ...tiers,
       ...(typeof model.display_name === "string" ? { displayName: modelLabel(model.display_name) }
         : typeof model.name === "string" ? { displayName: modelLabel(model.name) } : {}),
       ...(modelDescription(model.description) ? { description: modelDescription(model.description) } : {}),

@@ -363,9 +363,9 @@ export class AppServerRouter {
     const levels = (metadata.supported_reasoning_levels as Array<{ effort: string }>).map(level => level.effort);
     const saved = this.preferences.model === model ? this.preferences.model_reasoning_effort : undefined;
     const effort = typeof saved === "string" && levels.includes(saved) ? saved : levels.includes("medium") ? "medium" : levels[0] || "none";
-    // The saved new-chat tier was applied, then checked against this row, before this call.
-    let selected = params;
-    if (!tierSelection(selected) && newChat && typeof metadata.default_service_tier === "string") selected = { ...selected, serviceTier: metadata.default_service_tier };
+    // The saved new-chat tier was applied, then checked against this row, before this call. A row's declared default
+    // tier is not applied: only the user's explicit choice or saved default selects Fast (docs/speed-controls.md).
+    const selected = params;
     const summary = this.preferences.model === model && typeof this.preferences.model_reasoning_summary === "string" ? this.preferences.model_reasoning_summary : "auto";
     // A resumed chat keeps the reasoning settings saved with it; injecting a
     // default here would silently reset a Max chat to Medium on reload. A restored

@@ -10,14 +10,20 @@ read_when:
 
 Part of the [Codex app-server adapter](app-server.md).
 
-Gateway discovery retains the provider's public `service_tiers`,
-`additional_speed_tiers`, and `default_service_tier` fields. The adapter validates
-them through live discovery and its private offline cache, then exposes the same
-capabilities in local and connected-machine `model/list` responses. Native rows
-retain their original capabilities. No speed tier is inferred from a model name.
+Gateway discovery retains the provider's public `service_tiers` and
+`additional_speed_tiers` fields. The adapter validates them through live discovery
+and its private offline cache, then exposes the same capabilities in local and
+connected-machine `model/list` responses. Native rows retain their original
+capabilities. No speed tier is inferred from a model name.
 
-Standard remains the default in this installation. Choose Fast only for a model
-that advertises it; the pinned SDK identifies Fast as `priority`. Gateway-only
+Standard is the only default for gateway rows. A provider's `default_service_tier`
+is validated and then dropped, and every gateway row is served with
+`default_service_tier: null`, including rows whose saved configuration still holds
+an older discovered default. OpenAI's model list marks some models Fast by default
+for some accounts (`codex-tertiary` Terra 6.1 and Astra 6.2 in December 2026), and
+before 2.5.3 new chats on those rows started Fast without the user choosing it.
+Choose Fast only for a model that advertises it; the pinned SDK identifies Fast as
+`priority`. Gateway-only
 preferences restore a saved new-chat default for the exact selected model. An explicit
 `serviceTier` or `config.service_tier` takes precedence, including explicit null
 for Standard. A model-only preference change clears the preceding model's tier.
