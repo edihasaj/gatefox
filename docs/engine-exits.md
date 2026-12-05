@@ -28,7 +28,8 @@ client-facing input stream keeps its 16 MiB hard limit.
 | Event | Fields | Meaning |
 | --- | --- | --- |
 | `engine_frame_dropped` | `engine`, `sizeMiB` | One JSON line exceeded the 64 MiB engine frame limit. Its bytes were discarded up to the next newline and reading continued. `sizeMiB` is the frame's size band: `"64"` (up to 128 MiB), `"128"` (up to 256 MiB), `"256"` (up to 512 MiB), or `"more"`. When the dropped line was the answer to a request the adapter had sent, that request fails at once instead of waiting for its 120-second timeout. |
-| `engine_socket_unavailable` | `errno` | A shared engine's socket was missing (`ENOENT`), refused the connection (`ECONNREFUSED`) or reset or broke it (`ECONNRESET`, `EPIPE`): the engine is restarting or gone. Requests fail with the usual `Codex app-server socket failed` text and `engine_closed` rejection, and neither the connection nor an adapter start reports an exception. Other socket errors and connect timeouts are still reported once as `engine_socket`. |
+| `engine_socket_unavailable` | `errno` | A shared engine's socket was missing (`ENOENT`), refused the connection (`ECONNREFUSED`) or reset or broke it (`ECONNRESET`, `EPIPE`): the engine is restarting or gone. A connection the engine never accepted is `ETIMEDOUT`, and one whose upgrade it refused or answered badly carries that error's code or `ENOTCONN`: before the handshake completed there was no transport to misbehave, so a loaded Mac whose engine stops accepting is the same expected condition as a missing socket. Requests fail with the usual `Codex app-server socket failed` text (a connect timeout keeps `Codex app-server socket connection timed out`) and `engine_closed` rejection, and neither the connection nor an adapter start reports an exception. A socket error after the handshake completed is still reported once as `engine_socket`. |
+| `engine_message_backlog` | `transport: "socket"`, `queued`, `bytes` | More than 256 engine notifications were waiting for the handler, usually a desktop client that stopped reading. They are still delivered in order and the shared connection stays up; the event is recorded once per backlog. The 16 MiB queue byte limit still ends the connection, because that is memory safety rather than a slow reader. |
 | `engine_request_timeout` | `engine` or `transport: "socket"`, `method`? | One request got no answer within 120 seconds. The first timeout on a connection is reported once to the scrubbed error reporter as `engine_timeout`; later ones on the same connection only record this event, so a wedged engine is one exception, not one per waiting request. The request still fails with `Codex app-server request timed out`. `method` appears only when it is a plain slash-separated name of at most 64 characters. |
 | `engine_frame_invalid` | `engine` | One line was not valid JSON. It was skipped; the engine's replies for it (if any) time out like any lost response. |
 | `engine_message_failed` | `engine`, `method`? | The handler for one engine message threw. The message was dropped, the exception was reported to the scrubbed error reporter as `engine_message`, and reading continued. A handler that failed only because the desktop client had already left (`Unix client disconnected`, or a broken pipe such as `EPIPE`) records this event but reports nothing, because the client's own session end is already recorded. This handler runs for notifications and for the engine's own server requests (an approval, for example); a server request that could not be passed on is answered with a fixed `-32603` failure so the engine stops waiting for it. `method` appears only when it is a plain slash-separated name of at most 64 characters. |
@@ -38,7 +39,12 @@ instead of `engine`, because the transport does not identify the engine's kind.
 A callback failure preserves pending RPC requests, subsequent messages, and
 other clients. If sending the fixed error itself fails, normal transport failure
 handling still closes that client connection. Invalid JSON, oversized frames,
-binary frames, and queue floods retain their existing connection limits.
+and binary frames keep their existing frame limits. Failing a shared engine
+connection because its notification queue filled up took every chat on that
+engine down with it, so the 256-notification limit is now recorded as
+`engine_message_backlog` while the queue drains: it describes a handler that is
+behind, not a transport that misbehaved. The 16 MiB queue byte limit keeps its
+connection limit.
 
 Stdin `error` (EPIPE) and real stream errors stop the engine only when the
 process is still running: the adapter waits 500 ms for the engine to finish

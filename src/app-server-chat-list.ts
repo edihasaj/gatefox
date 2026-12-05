@@ -67,6 +67,10 @@ export class AppServerChatList {
   }
 
   private async bounded<T>(operation: Promise<T>, deadline: number, onTimeout?: () => void): Promise<T | undefined> {
+    // The operation was started and runs whether or not this caller still waits for it, so its rejection is handled
+    // here: a deadline that passed while the engine socket was being closed left an "app-server is closed" rejection
+    // with no observer, and the adapter ended as an unhandled rejection (HARNESS-GATEWAY-4).
+    void Promise.resolve(operation).catch(() => undefined);
     const remaining = deadline - Date.now(); if (remaining <= 0) { onTimeout?.(); return; }
     let timer: NodeJS.Timeout | undefined;
     try { return await Promise.race([operation, new Promise<undefined>(resolve => { timer = setTimeout(() => { onTimeout?.(); resolve(undefined); }, remaining).unref(); })]); }
