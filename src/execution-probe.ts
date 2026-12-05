@@ -65,7 +65,13 @@ export interface ExecutionProbeManagerOptions {
   runChild?: ExecutionProbeChildRunner;
 }
 
-const timeoutMs = 30_000;
+/**
+ * One deadline covers two full runtime verifications (hashing about 900 MB of SDK and a deep codesign, each) plus the
+ * child, which verifies once more and runs the canary. On a busy Mac each verification took 9-11 s on 5 December 2026,
+ * so 30 s reported `child_timeout` for a healthy host; the canary itself needs about 7 s.
+ */
+export const executionProbeTimeoutMs = 120_000;
+const timeoutMs = executionProbeTimeoutMs;
 const sha = /^[a-f0-9]{64}$/;
 const release = /^[0-9A-Za-z._-]{1,64}$/;
 const commit = /^[a-f0-9]{40}$/;

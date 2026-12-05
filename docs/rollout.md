@@ -68,6 +68,13 @@ new isolated serving-host canary. It uses a local mock provider and a temporary
 repository; it does not use an account, send provider inference, replay chats,
 or write user gateway state.
 
+The canary has one 120-second deadline. It covers the host's runtime
+verification before and after the child, the child's own verification and the
+canary turn. Each verification hashes the SDK and codesigns the app, which took
+about 10 seconds on a busy Mac, so the earlier 30-second deadline reported
+`child_timeout` for healthy hosts. `rollout` waits 30 seconds longer than the
+deadline for the probe reply.
+
 | State | Exit | Meaning |
 | --- | ---: | --- |
 | `ready` | 0 | All required live evidence agrees. |
