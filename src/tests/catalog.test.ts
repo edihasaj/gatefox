@@ -193,7 +193,7 @@ test("only declared model service tiers reach the public native catalog", () => 
   ] });
   assert.deepEqual(catalog.models[0].service_tiers, [priority]);
   assert.deepEqual(catalog.models[0].additional_speed_tiers, ["fast"]);
-  assert.equal(catalog.models[0].default_service_tier, "priority");
+  assert.equal(catalog.models[0].default_service_tier, null, "a stored provider default never preselects Fast");
   for (const model of catalog.models.slice(1)) {
     assert.deepEqual(model.service_tiers, []); assert.deepEqual(model.additional_speed_tiers, []); assert.equal(model.default_service_tier, null);
   }
@@ -217,7 +217,7 @@ test("Responses discovery carries only validated public tier metadata", async ()
   process.env.GATEWAY_CATALOG_TEST_KEY = "catalog-fixture";
   try {
     const models = await discoverModels(provider);
-    assert.deepEqual(models[0].metadata, { serviceTiers: [priority], additionalSpeedTiers: ["fast"], defaultServiceTier: "priority" });
+    assert.deepEqual(models[0].metadata, { serviceTiers: [priority], additionalSpeedTiers: ["fast"] }, "the provider's default tier is not kept");
     globalThis.fetch = async () => Response.json({ data: [{ id: "sol", service_tiers: [priority], default_service_tier: "unadvertised" }] });
     await assert.rejects(discoverModels(provider), /Default service tier/);
     // A short vendor description is kept; a long one (OpenRouter writes paragraphs) is left out rather than cut.
