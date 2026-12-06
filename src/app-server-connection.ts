@@ -47,13 +47,13 @@ const ENGINE_GONE = new Set(["ENOENT", "ECONNREFUSED", "ECONNRESET", "EPIPE"]);
  */
 export class EngineUnavailableError extends AppServerExitedError {
   constructor(readonly errno: string, message = "Codex app-server socket failed") { super(message); }
-  static fromSocketError(error: unknown, phase?: "connect"): EngineUnavailableError | undefined {
+  static fromSocketError(error: unknown, phase?: "connect", message?: string): EngineUnavailableError | undefined {
     const code = (error as { code?: unknown } | null)?.code;
-    if (typeof code === "string" && ENGINE_GONE.has(code)) return new EngineUnavailableError(code);
+    if (typeof code === "string" && ENGINE_GONE.has(code)) return new EngineUnavailableError(code, message);
     // Before the handshake completed there was never a transport to misbehave: a socket error means the local engine
     // did not accept or answer the upgrade, which is the same expected condition as a missing or refused socket.
     // Without a code the cause is the upgrade itself (a refused or malformed handshake), kept as `ENOTCONN`.
-    if (phase === "connect") return new EngineUnavailableError(typeof code === "string" ? code : "ENOTCONN");
+    if (phase === "connect") return new EngineUnavailableError(typeof code === "string" ? code : "ENOTCONN", message);
     return undefined;
   }
 }

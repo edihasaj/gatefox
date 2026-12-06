@@ -122,6 +122,29 @@ test("an invalid frame from the engine reports one exception for the connection,
   } finally { connection.stop(); await connection.exited; await f.close(); await sink.close(); }
 });
 
+test("a socket send that hits a broken pipe keeps the client error and records an unavailable engine", { skip: process.platform === "win32", timeout: 30000 }, async t => {
+  const sink = await collector();
+  const f = await engine(() => {});
+  const connection = new SocketAppServerConnection(f.path, async () => {});
+  try {
+    await connection.ready;
+    const sendError = Object.assign(new Error("fixture write error"), { code: "EPIPE" });
+    t.mock.method(WebSocket.prototype, "send", (_frame: unknown, callback: (error: Error) => void) => {
+      queueMicrotask(() => callback(sendError));
+    });
+    await assert.rejects(connection.request("thread/read", {}), error => {
+      assert.ok(error instanceof EngineUnavailableError);
+      assert.equal(error.errno, "EPIPE");
+      assert.equal(error.message, "Codex app-server socket send failed");
+      return true;
+    });
+    await connection.exited; await sink.settle();
+    assert.deepEqual(sink.reports, []);
+    const events = await sink.events();
+    assert.ok(events.some(event => event.event === "engine_socket_unavailable" && event.errno === "EPIPE"));
+  } finally { connection.stop(); await connection.exited; await f.close(); await sink.close(); }
+});
+
 test("a send queue that overflows reports once for the connection and fails each send with the typed error", { skip: process.platform === "win32", timeout: 30000 }, async () => {
   const sink = await collector();
   const f = await engine(() => {});
@@ -168,6 +191,7 @@ test("other socket errors stay reportable and are not mistaken for an unavailabl
   assert.equal(EngineUnavailableError.fromSocketError(Object.assign(new Error("x"), { code: "ECONNREFUSED" }))?.errno, "ECONNREFUSED");
   assert.equal(EngineUnavailableError.fromSocketError(Object.assign(new Error("x"), { code: "EACCES" })), undefined);
   assert.equal(EngineUnavailableError.fromSocketError(new Error("Invalid WebSocket frame")), undefined);
+  assert.equal(EngineUnavailableError.fromSocketError(Object.assign(new Error("write failed"), { code: "EIO" }), undefined, "Codex app-server socket send failed"), undefined);
   assert.equal(operationalStartFailure(new AppServerExitedError("Codex app-server socket failed")), false);
 });
 

@@ -2,7 +2,7 @@ import { dirname, resolve } from "node:path";
 import { ProjectTrustPolicy } from "./project-trust-policy.js";
 import { createHash } from "node:crypto";
 import { writePrivateJson, type GatewayConfig } from "./config.js";
-import { AppServerConnection, isId, object, type EngineStopReason, type Id, type Message } from "./app-server-connection.js";
+import { AppServerConnection, EngineUnavailableError, isId, object, type EngineStopReason, type Id, type Message } from "./app-server-connection.js";
 import { DesktopCatalog } from "./desktop-catalog.js";
 import { gatewayEngineHome, gatewayEnvironment } from "./gateway-engine-home.js";
 import { mcpCredentialEnvironment } from "./mcp-credential-env.js";
@@ -206,7 +206,10 @@ export class AppServerBackends {
       await backend.native.ready; return backend;
     } catch (error) {
       await backend?.stop(); client?.close();
-      throw Object.assign(new Error(error instanceof Error ? error.message : "Shared native executor connection failed"), { code: -32001 });
+      const failure = error instanceof EngineUnavailableError
+        ? new EngineUnavailableError(error.errno, error.message)
+        : new Error(error instanceof Error ? error.message : "Shared native executor connection failed");
+      throw Object.assign(failure, { code: -32001 });
     }
   }
   constructor(private readonly executable: string, private readonly args: string[], private readonly config: GatewayConfig,
