@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.5.6 — 2026-12-06
+
+- Restore the native relay and shared native host after ChatGPT updates to
+  engine `0.174.0-alpha.17`. This release also admits the verified
+  `0.173.0-alpha.4.1` engine. Gateway chats keep their existing SDK pin.
+
 ## 2.5.5 — 2026-12-06
 
 - Shared native startup keeps the original unavailable-engine error when the
