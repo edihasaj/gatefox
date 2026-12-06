@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.5.5 — 2026-12-06
+
+- Shared native startup keeps the original unavailable-engine error when the
+  engine drops its socket before the adapter connects. A send that hits a
+  known disconnect now records the socket error code. Both paths keep their
+  existing client errors, and unexpected transport failures still reach
+  GlitchTip. This covers the startup and send reports in issues 679 and 683.
+
 ## 2.5.4 — 2026-12-05
 
 - Three more adapter conditions that were reported as exceptions are now recorded instead, and one of them no longer breaks anything. (1) A chat-list connection whose opening was abandoned at its deadline left the start request it had already sent to reject with nobody watching it, and the adapter ended on an unhandled rejection (HARNESS-GATEWAY-4, 206 events since 13 October, the crash named `SocketAppServerConnection.stop`); a bounded operation is now always observed. (2) A local engine that never accepted the connection or never answered its upgrade reported `Codex app-server socket connection timed out` once per connection (HARNESS-GATEWAY-19 and -1A, seen on a loaded Mac); before the handshake completes there is no transport to misbehave, so it is recorded as `engine_socket_unavailable` with `errno: ETIMEDOUT` like a missing socket, with the same text and rejection for clients. (3) A desktop client that stopped reading backed the engine notification queue past 256 and the shared engine connection was failed for it, ending every chat on that engine (HARNESS-GATEWAY-1B); the backlog is now recorded as `engine_message_backlog` and the connection stays up, and because the count no longer ends the connection each queued notification is charged its own bytes plus an allowance for the object and promises it holds, so the 16 MiB queue limit still stops a reader that never returns at about 4000 small notifications instead of letting the adapter's memory grow without bound. Socket errors after the handshake, invalid frames and JSON, and genuine handler failures are still reported. See `docs/engine-exits.md`.
