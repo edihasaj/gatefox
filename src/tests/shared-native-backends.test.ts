@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { WebSocket, WebSocketServer } from "ws";
 import { AppServerBackends } from "../app-server-backends.js";
-import { object, type Message } from "../app-server-connection.js";
+import { EngineUnavailableError, object, type Message } from "../app-server-connection.js";
 import type { DesktopCatalog } from "../desktop-catalog.js";
 import { writePrivateJson, type GatewayConfig } from "../config.js";
 import { executionHostHome, executionHostMarker, sdkIdentity, socketIdentity } from "../execution-host-storage.js";
@@ -340,6 +340,27 @@ test("warm native resume reuses pending approval ID and rejects inconsistent rep
     assert.equal(f.replies.length, 2, "a late UI answer cannot execute the resolved callback");
     assert.equal(second.events.some(message => message.method === "turn/completed"), false); await f.noSpawn();
   } finally { await f.clean(); }
+});
+
+test("shared native startup keeps the unavailable-engine type and its client error code", { timeout: 10000 }, async () => {
+  const f = await fixture();
+  const engine = createServer((_request, response) => response.writeHead(503).end());
+  try {
+    await f.closeNative();
+    const socketPath = join(f.home, "native.sock");
+    engine.listen(socketPath); await once(engine, "listening"); await chmod(socketPath, 0o600);
+    await assert.rejects(f.create(), error => {
+      assert.ok(error instanceof EngineUnavailableError);
+      assert.equal(error.errno, "ENOTCONN");
+      assert.equal(error.message, "Codex app-server socket failed");
+      assert.equal((error as EngineUnavailableError & { code?: number }).code, -32001);
+      return true;
+    });
+    await f.noSpawn();
+  } finally {
+    if (engine.listening) await new Promise<void>(resolve => engine.close(() => resolve()));
+    await f.clean();
+  }
 });
 
 test("configured native sharing fails closed for missing host, wrong scope, or absent capability", { timeout: 10000 }, async () => {
