@@ -129,6 +129,28 @@ byte-identical on all three Macs. 2.2.6 admits it for the relay and the shared h
 after the rebuilt relay's tests, `scripts/e2e-native-relay.mjs` and every stdio and Unix
 phase of `scripts/e2e-shared-native.mjs`, with and without `--host-codex`.
 
+Engine 0.173.0-alpha.4.1 (OpenAI tag `rust-v0.173.0-alpha.4.1`, commit
+`c9cc78f1b3a662ca80ccf56689febd4b6c742ab4`) reached macbook-server on 5 Dec 2026. The
+2.5.4 relay refused it ("requires the matching Codex CLI build") and paused as
+`failing`, so rollout stayed `component_pending`. Relative to the admitted
+0.171.0-alpha.13.2, `app-server-transport/src/transport/remote_control`, the v2
+`remote_control.rs` protocol, `state/migrations`, `login/src/auth/storage.rs` and
+`CHATGPT_ACCOUNT_ID_HEADER` are unchanged. `websocket_compression.rs` moved into the new
+`app-server-remote-client` crate byte for byte, and `ConnectionId` moved with it. The
+stdio transport now streams `fs/readFile` byte responses; the relay does not use stdio.
+The login changes add a proactive-refresh query and box managed-auth loading; the
+`auth.json` format is unchanged. The release after 2.5.4 admits it for the relay and the
+shared host after the rebuilt relay's tests, `scripts/e2e-native-relay.mjs` and the
+stdio and Unix phases of `scripts/e2e-shared-native.mjs` against the signed engine.
+
+Engine 0.174.0-alpha.17 (OpenAI tag `rust-v0.174.0-alpha.17`, commit
+`097a2c3a077df104c771fd85e4707ed8030b0579`) reached Studio and macbook-server
+on 6 Dec 2026. GateFox 2.5.5 paused the relay after restarting. Compared with
+0.173.0-alpha.4.1, the remote-control transport changes controller liveness,
+retry backoff and replay handling. The wire format, registration schema and
+auth storage are unchanged. Keep the packaged gateway SDK pin and admit only
+this exact app engine version after the isolated relay and shared-host checks.
+
 ## Verify an app update
 
 1. Verify the installed app engine's exact version, OpenAI signature and binary
