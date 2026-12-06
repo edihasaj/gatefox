@@ -143,6 +143,14 @@ The login changes add a proactive-refresh query and box managed-auth loading; th
 shared host after the rebuilt relay's tests, `scripts/e2e-native-relay.mjs` and the
 stdio and Unix phases of `scripts/e2e-shared-native.mjs` against the signed engine.
 
+Engine 0.174.0-alpha.17 (OpenAI tag `rust-v0.174.0-alpha.17`, commit
+`097a2c3a077df104c771fd85e4707ed8030b0579`) reached Studio and macbook-server
+on 6 Dec 2026. GateFox 2.5.5 paused the relay after restarting. Compared with
+0.173.0-alpha.4.1, the remote-control transport changes controller liveness,
+retry backoff and replay handling. The wire format, registration schema and
+auth storage are unchanged. Keep the packaged gateway SDK pin and admit only
+this exact app engine version after the isolated relay and shared-host checks.
+
 ## Verify an app update
 
 1. Verify the installed app engine's exact version, OpenAI signature and binary
