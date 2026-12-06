@@ -34,6 +34,12 @@ client-facing input stream keeps its 16 MiB hard limit.
 | `engine_frame_invalid` | `engine` | One line was not valid JSON. It was skipped; the engine's replies for it (if any) time out like any lost response. |
 | `engine_message_failed` | `engine`, `method`? | The handler for one engine message threw. The message was dropped, the exception was reported to the scrubbed error reporter as `engine_message`, and reading continued. A handler that failed only because the desktop client had already left (`Unix client disconnected`, or a broken pipe such as `EPIPE`) records this event but reports nothing, because the client's own session end is already recorded. This handler runs for notifications and for the engine's own server requests (an approval, for example); a server request that could not be passed on is answered with a fixed `-32603` failure so the engine stops waiting for it. `method` appears only when it is a plain slash-separated name of at most 64 characters. |
 
+Shared native startup preserves the unavailable-engine error type through
+adapter startup. A WebSocket send callback also preserves a known disconnect
+code such as `EPIPE`, recording `engine_socket_unavailable` while returning the
+existing send error to the client. Other send failures still report once as
+`engine_socket`.
+
 For a shared socket, `engine_message_failed` carries `transport: "socket"`
 instead of `engine`, because the transport does not identify the engine's kind.
 A callback failure preserves pending RPC requests, subsequent messages, and
