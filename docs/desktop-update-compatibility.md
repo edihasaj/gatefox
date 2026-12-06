@@ -129,6 +129,20 @@ byte-identical on all three Macs. 2.2.6 admits it for the relay and the shared h
 after the rebuilt relay's tests, `scripts/e2e-native-relay.mjs` and every stdio and Unix
 phase of `scripts/e2e-shared-native.mjs`, with and without `--host-codex`.
 
+Engine 0.173.0-alpha.4.1 (OpenAI tag `rust-v0.173.0-alpha.4.1`, commit
+`c9cc78f1b3a662ca80ccf56689febd4b6c742ab4`) reached macbook-server on 5 Dec 2026. The
+2.5.4 relay refused it ("requires the matching Codex CLI build") and paused as
+`failing`, so rollout stayed `component_pending`. Relative to the admitted
+0.171.0-alpha.13.2, `app-server-transport/src/transport/remote_control`, the v2
+`remote_control.rs` protocol, `state/migrations`, `login/src/auth/storage.rs` and
+`CHATGPT_ACCOUNT_ID_HEADER` are unchanged. `websocket_compression.rs` moved into the new
+`app-server-remote-client` crate byte for byte, and `ConnectionId` moved with it. The
+stdio transport now streams `fs/readFile` byte responses; the relay does not use stdio.
+The login changes add a proactive-refresh query and box managed-auth loading; the
+`auth.json` format is unchanged. The release after 2.5.4 admits it for the relay and the
+shared host after the rebuilt relay's tests, `scripts/e2e-native-relay.mjs` and the
+stdio and Unix phases of `scripts/e2e-shared-native.mjs` against the signed engine.
+
 ## Verify an app update
 
 1. Verify the installed app engine's exact version, OpenAI signature and binary
