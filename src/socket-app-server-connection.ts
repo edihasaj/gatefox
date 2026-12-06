@@ -75,7 +75,7 @@ export class SocketAppServerConnection {
       this.resolveReady();
       const queued = this.queued.splice(0); this.queuedBytes = 0;
       try { for (const frame of queued) this.write(frame); }
-      catch { this.fail("Codex app-server socket send failed"); }
+      catch (error) { this.failSend(error); }
     });
     this.socket.on("message", (data, binary) => this.receive(data, binary));
     this.socket.on("error", error => this.fail("Codex app-server socket failed", EngineUnavailableError.fromSocketError(error, this.opened ? undefined : "connect")));
@@ -122,7 +122,12 @@ export class SocketAppServerConnection {
     if (this.stopping || this.closed) return;
     if (this.socket.readyState !== WebSocket.OPEN) throw new AppServerExitedError("Codex app-server socket is not open");
     if (this.socket.bufferedAmount + Buffer.byteLength(frame) > FRAME_LIMIT) throw this.queueFull();
-    this.socket.send(frame, error => { if (error) this.fail("Codex app-server socket send failed"); });
+    this.socket.send(frame, error => { if (error) this.failSend(error); });
+  }
+
+  private failSend(error: unknown): void {
+    const message = "Codex app-server socket send failed";
+    this.fail(message, EngineUnavailableError.fromSocketError(error, undefined, message));
   }
 
   private receive(data: RawData, binary: boolean): void {
@@ -156,7 +161,7 @@ export class SocketAppServerConnection {
           telemetry("engine_message_failed", { transport: "socket", ...(method.length <= 64 && /^[A-Za-z]+(\/[A-Za-z]+)*$/.test(method) ? { method } : {}) });
           if (isId(message.id)) {
             try { this.send({ id: message.id, error: { code: -32603, message: "The adapter could not deliver this request" } }); }
-            catch { this.fail("Codex app-server socket send failed"); }
+            catch (sendError) { this.failSend(sendError); }
           }
         })
         .finally(() => {
