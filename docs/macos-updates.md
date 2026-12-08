@@ -170,7 +170,7 @@ the app does not provide a separate GitHub sign-in flow.
 
 Use the local production release command described in
 [Release](RELEASING.md#macos-app-distribution). It does not dispatch, enable, or
-rerun GitHub Actions. Follow the [CI cost policy](ci-cost-policy.md): hosted
+rerun GitHub Actions. Follow the [CI cost policy](ci.md#cost-rules): hosted
 native work stays off unless Edi explicitly requests its separate paid,
 production-only workflow. Before the release is uploaded, that command runs the
 updater fixture against an existing signed app and installed CLI release in a

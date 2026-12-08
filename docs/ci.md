@@ -1,8 +1,9 @@
 ---
-summary: 'Manual-only hosted CI behind production opt-ins; local gates run every change.'
+summary: 'Manual-only hosted CI behind production opt-ins, its cost rules, and the local gates that run every change.'
 read_when:
-  - Changing CI runners or platform-specific tests
+  - Changing CI runners, release triggers or platform-specific tests
   - Checking the source validation gate
+  - Requesting a production build or investigating Actions charges
 ---
 
 # CI
@@ -10,8 +11,8 @@ read_when:
 Hosted CI is manual-only. The workflow has no push, pull-request, or schedule
 triggers: a branch push, a PR (including into `production`), a tag, or a
 schedule never starts a hosted runner. The `production` workflow is also
-disabled at the repository level (paused manually on October 14, 2026 per the
-[CI cost policy](ci-cost-policy.md)), so **all hosted builds are paused** until
+disabled at the repository level (paused manually on October 14, 2026; see
+[cost rules](#cost-rules)), so **all hosted builds are paused** until
 Edi re-enables it and dispatches it himself. See [releasing](RELEASING.md) for
 the release side of the same pause.
 
@@ -41,7 +42,12 @@ npm run check
 npm test
 ```
 
-`npm test` runs the suite under a private temporary folder and a private home
+`npm test` runs the compiled suite, then the Claude Desktop, docs-site and
+portable script tests (`npm run test:scripts`: CI policy guards, release
+cleanup, archive and disk-space helpers, and the provider maintenance tests).
+The macOS app's own script tests stay in `npm run app:test`.
+
+The compiled suite runs under a private temporary folder and a private home
 folder (`HOME` is `<folder>/home` and `CODEX_HOME` is `<folder>/home/.codex`,
 overriding an inherited Codex home, so execution hosts keep nothing in
 `~/.local/state/gw-exec`), so the real ones are left as they were. At most eight
@@ -118,6 +124,26 @@ Two executable guards read the actual workflow and fail if anyone widens it:
 - `ruby scripts/test-ci-cost-policy.rb` parses the same YAML with the standard
   library and applies the same manual-only policy to every hosted job, native
   or not, including mutation coverage for ungated or under-gated jobs and
-  added automatic triggers. See [ci-cost-policy](ci-cost-policy.md).
+  added automatic triggers. Where a production-release validator exists, it
+  also exercises the validator's tag identity checks.
 
 Run both locally before touching CI; neither requires a hosted run.
+
+## Cost rules
+
+Hosted minutes stay paused until Edi explicitly requests a production build.
+Mixed workflows that contain a Mac job are paused as a whole, so their Linux
+lanes do not run either.
+
+- Triggers stay `workflow_dispatch` only. No push, pull_request, schedule,
+  workflow_run, merge_group or repository_dispatch entry may return.
+- Promote the reviewed workflow changes to `production` before requesting a
+  build. Do not dispatch historical tags that contain old workflow definitions,
+  rerun old paid jobs, or enable a workflow merely to check its configuration.
+  Configuration checks use the local policy guards above.
+- The `production` workflow remains `disabled_manually`; the guards must never
+  be used to enable or dispatch it. Release and package workflows stay disabled.
+- Publication, where present, needs its own affirmative publish input; a
+  diagnostic run is never a substitute for release verification.
+- An explicit production build still incurs normal GitHub charges; the guards
+  are not a zero-dollar account cap.

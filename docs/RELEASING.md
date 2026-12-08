@@ -84,7 +84,7 @@ to resolve exactly to the current HEAD, creates the release as a draft, uploads 
 and `SHA256SUMS`, verifies every GitHub-reported digest and size, then publishes
 the draft. An existing release or any failed draft verification is left
 untouched. This command never enables or dispatches GitHub Actions; follow the
-[CI cost policy](ci-cost-policy.md) for the separate paid native workflow.
+[CI cost policy](ci.md#cost-rules) for the separate paid native workflow.
 See [macOS app updates](macos-updates.md) for daily client activation and
 rollback behavior.
 
@@ -129,7 +129,7 @@ JavaScript. Installing a CLI update preserves the registration. See
    Use isolated homes and the matching signed engine; the checklist identifies which
    checks use real provider inference and which use local mocks.
 5. Commit and push the final source after its full local gate passes. Hosted CI
-   remains manual and opt-in; see [the CI cost policy](ci-cost-policy.md).
+   remains manual and opt-in; see [the CI cost policy](ci.md#cost-rules).
 6. Run `node scripts/build-release.mjs` from the clean release commit. It always
    compiles before packing, refuses generated source drift or missing package
    entry points, and verifies the complete backend manifest before archiving. Its final
