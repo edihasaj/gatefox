@@ -1,5 +1,5 @@
 import { lstat, readFile, rename, unlink, writeFile } from "node:fs/promises";
-import { basename, dirname, resolve } from "node:path";
+import { basename } from "node:path";
 import { isManagedLauncher, launcherName, legacyLauncherName, gatefoxLauncherName, preferredLauncher } from "./command.js";
 
 const xml = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&apos;");

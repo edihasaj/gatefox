@@ -144,7 +144,7 @@ export function responsesInputToMessages(input: ResponsesRequest["input"], optio
 }
 
 /** Compile a flat caller-tool catalog while retaining its original identities. */
-export function normalizeResponsesTools(tools: ResponsesTool[] = [], options: TranslationOptions = {}): OpenAITool[] {
+export function normalizeResponsesTools(tools: ResponsesTool[] = [], _options: TranslationOptions = {}): OpenAITool[] {
   if (!Array.isArray(tools)) reject("tools must be an array", "invalid_shape");
   const catalog = new Map<string, OpenAITool>();
   const declare = (source: unknown, namespace?: string, groupDescription = "") => {

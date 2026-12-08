@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { createServer, type RequestListener, type Server } from "node:http";
-import { once } from "node:events";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -83,7 +82,7 @@ test("shared inspection honors its deadline and the caller cancellation", async 
 test("streaming authentication and non-JSON failures release their peer response", async () => {
   for (const [status, contentType] of [[401, "application/json"], [200, "text/plain"]] as const) {
     let closed: () => void = () => {}; const peerClosed = new Promise<void>(resolve => { closed = resolve; });
-    const fixture = await listener((request, response) => {
+    const fixture = await listener((_request, response) => {
       response.once("close", closed); response.writeHead(status, { "content-type": contentType }); response.write("still streaming");
     });
     try {

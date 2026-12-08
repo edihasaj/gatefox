@@ -12,7 +12,7 @@ import { gatewayUsage, mergeGatewayUsage } from "./provider-usage.js";
 import { declaresServiceTier, recordableTier } from "./app-server-tier-offers.js";
 import { dropUnsupportedTier, inheritedTier, recordTierDrops, type TierDrop } from "./app-server-tier-requests.js";
 import { storableServiceTier, ThreadServiceTiers, type ThreadServiceTier } from "./thread-service-tiers.js";
-import { ThreadReasoningStore, isModelName, isReasoningEffort, isReasoningSummary, type ThreadReasoningSelection } from "./thread-reasoning.js";
+import { ThreadReasoningStore, isModelName, isReasoningEffort, isReasoningSummary } from "./thread-reasoning.js";
 import { ResumeReasoning, fitEffort, type ReasoningChoice, type ThreadReasonSnapshot } from "./resume-reasoning.js";
 import { homedir } from "node:os";
 import { telemetry } from "./telemetry.js";
@@ -357,7 +357,7 @@ export class AppServerRouter {
     const candidates = [...this.aliases].filter(alias => alias.startsWith(`${connection}-`) && alias.endsWith(rest) && alias.indexOf("/") === alias.length - rest.length);
     return candidates.find(alias => alias === `${connection}-primary${rest}`) ?? (candidates.length === 1 ? candidates[0] : model);
   }
-  private modelRequest(params: ObjectValue, model: string, newChat = false, restored?: ReasoningChoice | null, provider = gatewayProvider): ObjectValue {
+  private modelRequest(params: ObjectValue, model: string, _newChat = false, restored?: ReasoningChoice | null, provider = gatewayProvider): ObjectValue {
     const metadata = this.extraModels.find(entry => entry.slug === model);
     if (!metadata) throw new AppServerRoutingError("This model alias is no longer offered by the gateway; select a current gateway model");
     const levels = (metadata.supported_reasoning_levels as Array<{ effort: string }>).map(level => level.effort);

@@ -250,7 +250,7 @@ export class ChatCompletionsAPI implements Provider {
   }
 
   private async *streamAttempt(request: ResponsesRequest, caller: AbortSignal, deadline: AbortSignal | undefined, context: InferenceContext, url: string, credential: string, body: string,
-    tools: NonNullable<ReturnType<typeof responsesToChatRequest>["tools"]>, choice: ReturnType<typeof responsesToChatRequest>["tool_choice"],
+    _tools: NonNullable<ReturnType<typeof responsesToChatRequest>["tools"]>, choice: ReturnType<typeof responsesToChatRequest>["tool_choice"],
     reasoning: { effort?: unknown; summary?: unknown } | undefined, reportUsage: boolean, strictEmpty = false, eofTimeoutMs = recoveryEofMs): AsyncGenerator<InferenceEvent, AttemptOutcome> {
     const started = Date.now(); const eof = new AbortController();
     const signal = AbortSignal.any([caller, eof.signal, ...(deadline ? [deadline] : [])]);

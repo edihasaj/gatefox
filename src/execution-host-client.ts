@@ -1,4 +1,3 @@
-import { lstat } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 import { nativeEngineExecutable, nativeOwnerEngineExecutable } from "./native-engine-path.js";
 import { setTimeout as delay } from "node:timers/promises";
@@ -87,8 +86,6 @@ export async function awaitHostNativeOwnership<T>(acquire: () => Promise<T>, pri
   }
   return undefined;
 }
-/** A receipt left by an owner that is gone must not look alive: its pid alone is not proof. */
-async function ownerMtime(home: string): Promise<number> { return (await lstat(resolve(home, "owner.json")).catch(() => undefined))?.mtimeMs ?? Number.POSITIVE_INFINITY; }
 async function receiptAlive(record: { pid: number; bootId?: string; startedAtMs?: number; socketPath?: string }, mtimeMs: number): Promise<boolean> {
   if (record.pid > 0 && await receiptPidAlive(record, mtimeMs)) return true;
   return record.socketPath !== undefined && await socketAnswers(record.socketPath);

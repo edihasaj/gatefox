@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { constants } from "node:fs";
 import { chmod, link, lstat, mkdir, open, readlink, realpath, rename, unlink } from "node:fs/promises";
-import { dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
+import { extname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readSnapshot, type ConfigSnapshot } from "./app-management/storage.js";
 import { withLoginRegistrationLock } from "./login-registration-lock.js";

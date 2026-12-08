@@ -248,7 +248,6 @@ export class ServiceSupervisor {
   }
   /** Probes the running host now; the service's own probe tick does the same (see ServiceHostKeeper.checkHost). */
   checkHost(): Promise<void> { return this.host.checkHost(); }
-  private nativePaused(): boolean { return this.slots.some(slot => slot.definition.kind === "native" && slot.state.state === "paused"); }
   /**
    * The service never keeps the Mac awake. When a timer tick arrives far later than
    * scheduled, the system slept; SSH tunnels then restart at once instead of waiting

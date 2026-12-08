@@ -8,7 +8,6 @@ import { join } from "node:path";
 import { gatewayToken, type GatewayConfig } from "../config.js";
 import { startGateway } from "../server.js";
 
-type Protocol = "responses" | "messages";
 type Choice = "named" | "auto" | "required" | "none";
 type Completion = {
   finish?: string; name?: string; arguments?: string; id?: string;
