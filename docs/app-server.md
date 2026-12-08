@@ -181,3 +181,23 @@ Moved to [Processes and prediction forks on connected machines](app-server-forks
 ## Speed controls
 
 Moved to [Speed controls](speed-controls.md).
+
+## Code layout
+
+`AppServerBackends` (`src/app-server-backends.ts`) holds the state and the public methods. Each method body lives in a
+sibling module as a function that runs with the instance as `this`, and the class delegates to it, so a call still goes
+through the instance. Members marked `@internal` are shared with these modules; they are not adapter API.
+
+| Module | Holds |
+| --- | --- |
+| `app-server-backends-types.ts` | `Engine`, `Approval`, shared constants and `stopConnection` |
+| `app-server-backends-create.ts` | `AppServerBackends.create`: private or shared native engine and the fallbacks |
+| `app-server-backends-host.ts` | native engine exit, host control loss, host reconnect, native handback |
+| `app-server-backends-native.ts` | requests to the native engine and the loaded-chat list |
+| `app-server-backends-callbacks.ts` | `forward`, `reply` and the server-request ledgers |
+| `app-server-backends-pool.ts` | the shared host's control connection and list-only discovery |
+| `app-server-backends-engines.ts` | shared engine acquisition and ownership lookup |
+| `app-server-backends-gateway.ts` | the generation a connection needs now, and private engine spawn |
+| `app-server-backends-reattach.ts` | re-attaching a chat and recovering a turn |
+| `app-server-backends-chats.ts` | chat classification and ownership checks |
+| `app-server-backends-route.ts` | `route`, the per-request engine choice |

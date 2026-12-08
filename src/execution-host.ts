@@ -1,131 +1,35 @@
-import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { chmod, lstat, symlink, unlink } from "node:fs/promises";
-import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { WebSocket, WebSocketServer } from "ws";
 import { object, isId, type Id, type Message } from "./app-server-connection.js";
-import type { GatewayConfig } from "./config.js";
-import { ExecutionEngine, ReleaseSkewError, type SkewDirection, canonicalJson, executionDescriptor, validateExecutionSdk, descriptorFingerprint, type ExecutionRecord } from "./execution-host-engine.js";
-import { claimHost, executionCapabilities, executionHostHome, executionHostMarker, listenPrivate, privateDirectory, publishOwner, removeOwnedSocket, sdkIdentity, sdkSocketTarget, socketAnswers, socketIdentity, type ExecutionCapability, type HostOwner } from "./execution-host-storage.js";
+import { ExecutionEngine, ReleaseSkewError, type SkewDirection, executionDescriptor, validateExecutionSdk, descriptorFingerprint, type ExecutionRecord } from "./execution-host-engine.js";
+import { claimHost, executionCapabilities, executionHostHome, executionHostMarker, listenPrivate, privateDirectory, publishOwner, removeOwnedSocket, sdkIdentity, sdkSocketTarget, socketAnswers, socketIdentity, type HostOwner } from "./execution-host-storage.js";
 import { NativeExecutionEngine, compareNativeLaunch, nativeDescriptor, type NativeExecutionDescriptor, type NativeExecutionRecord } from "./native-execution-host-engine.js";
-import { claimNativeHome, nativeHomeOwnerPath, type NativeHomeLease } from "./native-execution-host-storage.js";
+import { claimNativeHome, type NativeHomeLease } from "./native-execution-host-storage.js";
 import { nativeUnavailableReason, verifyNativeSdk, type NativeSdkVerifier } from "./native-execution-host-sdk.js";
 import { gatewaySdkRuntime, type GatewaySdkRuntime } from "./gateway-sdk-runtime.js";
-import { engineActivity } from "./execution-host-activity.js";
-import { engineBusy, skewWatch } from "./execution-host-skew.js";
-import { pendingGatewaySdkReader, type PendingGatewaySdk } from "./self-update.js";
+import { skewWatch } from "./execution-host-skew.js";
+import { pendingGatewaySdkReader } from "./self-update.js";
 import { telemetry } from "./telemetry.js";
 import { configIdentityPath } from "./paths.js";
 import { installedReleaseRuntime, type InstalledReleaseRuntime } from "./installed-release-runtime.js";
 import type { ReleaseLease } from "./release-retention.js";
 import { executableRunsCodeMode } from "./codex-native-rows.js";
 import { normalizeExecutionTools } from "./execution-host-tools.js";
-import { executionHostIdentity, type ExecutionHostIdentity } from "./execution-host-attestation.js";
-import { ExecutionProbeManager, type ScrubbedExecutionProbeReport } from "./execution-probe.js";
+import { executionHostIdentity } from "./execution-host-attestation.js";
+import { hostAttestation, hostProbe } from "./execution-host-probe.js";
+import { quietStop } from "./execution-host-quiet.js";
+import { executionErrorMessage, hostFailureReason, nativeIdentityRefusal, sdkCheck } from "./execution-host-failure.js";
+import type { ExecutionHostOptions, QuietStop } from "./execution-host-types.js";
+export { defaultQuietMs, unreadableQuietLimitMs } from "./execution-host-types.js";
+export type { ExecutionHostOptions, ExecutionHostAttestation, QuietWait, QuietStop } from "./execution-host-types.js";
+export { executionErrorMessage, hostFailureReason } from "./execution-host-failure.js";
+export type { HostFailureReason } from "./execution-host-failure.js";
 
 export { executionHostHome } from "./execution-host-storage.js";
 export type { ExecutionDescriptor, ExecutionRecord } from "./execution-host-engine.js";
-export interface ExecutionHostOptions { config: GatewayConfig; configPath: string; nativeHome: string; codex: string; capabilities?: ExecutionCapability[]; nativeRelayOwnsRegistration?: boolean; nativeSdkVerifier?: NativeSdkVerifier; gatewayRuntime?: () => Promise<GatewaySdkRuntime | undefined>;
-  /** Bounded background retirement of empty gateway generations. The seam keeps tests deterministic without process-wide settings. */
-  maintenance?: { intervalMs?: number; candidateLimit?: number; probeConcurrency?: number };
-  /** The installed release that is newer than this process, with its gateway SDK checksum; defaults to reading the installed release. A stand-in for tests. */
-  pendingRelease?: () => Promise<PendingGatewaySdk | undefined>;
-  /**
-   * Verifies the installed (newer) release's gateway SDK with that release's own verifier, so a newer adapter's generation
-   * runs on it instead of being refused (see installed-release-runtime.ts). Defaults to importing the installed release; a
-   * stand-in for tests. Returning undefined keeps the release skew refusal.
-   */
-  installedRuntime?: (release: string) => Promise<InstalledReleaseRuntime | undefined>;
-  /**
-   * Called with a release made urgent by a refused newer adapter, the moment no turn is running in any engine (and no approval,
-   * input or background terminal waits), so the supervisor can try the move before the next turn starts (see execution-host-skew.ts). */
-  onSkewIdle?: (release: string) => void }
 const maxFrame = 4 * 1024 * 1024;
-/** How long after the last turn ended a host with connected adapters still counts as in use (see prepareQuietStop). */
-export const defaultQuietMs = 5 * 60_000;
-/**
- * How long an unreadable engine or chat status may hold a quiet release move. Unbounded, one chat whose status an engine
- * could no longer read held macbook-server's host on an older release for a day (2026-12-04) while its new chats failed with
- * `sdk_invalid`. After this time, with no readable turn running and no background terminal, the unreadable part no longer
- * counts. `GATEWAY_UNREADABLE_QUIET_MS` changes it, for tests.
- */
-export function unreadableQuietLimitMs(): number {
-  const value = Number(process.env.GATEWAY_UNREADABLE_QUIET_MS);
-  return Number.isFinite(value) && value >= 0 ? value : 30 * 60_000;
-}
-/** Why a quiet check refused, from a fixed vocabulary (see `self_upgrade_waiting` in docs/diagnostics.md). */
-export type QuietWait = "running" | "background_terminal" | "too_many" | "unreadable" | "ephemeral_settling" | "recent_turn";
-/** A quiet host that closed its gate (how many chats its engines still had loaded, a count only), or why it is not quiet. */
-export type QuietStop = { loadedChats: number } | { wait: QuietWait };
-export interface ExecutionHostAttestation {
-  hostPid: number;
-  startedAtMs: number;
-  runningRelease: string;
-  sourceCommit: string;
-  catalogFingerprint: string;
-  sdkSha256: string;
-  compatible: boolean;
-  activeGenerations: number;
-  compatibleGenerations: number;
-  incompatibleGenerations: number;
-}
-
-/** Why a host start failed, from a fixed vocabulary; the error's own text and paths are never part of it. */
-export type HostFailureReason = "live_owner" | "identity_changed" | "socket_occupied" | "sdk_invalid" | "sdk_dir_missing" | "receipt_invalid" | "io_error" | "other";
-/** Errors raised while checking the engine binaries themselves (missing, changed, unsigned or the wrong version), whatever their code. */
-const sdkFailures = new WeakSet<object>();
-async function sdkCheck<T>(check: () => Promise<T>): Promise<T> {
-  try { return await check(); } catch (error) { if (error && typeof error === "object") sdkFailures.add(error); throw error; }
-}
-const failureMessages: Array<[HostFailureReason, RegExp]> = [
-  ["live_owner", /^(An execution host already owns this configuration|An execution generation is still running|A native execution owner (is still running|already owns this native home)|Native execution launch is unconfirmed|A live execution listener was preserved|Private preferences are busy)/],
-  ["identity_changed", /^(Execution host identity changed|Native execution ownership changed|Execution host ownership changed|Execution generation (identity|catalog) changed)/],
-  ["socket_occupied", /^(Execution control socket target is occupied|Execution socket (belongs to another listener|changed during recovery|must be private)|Execution SDK socket (rendezvous points to an unrelated target|target must be private)|Native execution socket (is occupied|ownership changed))/],
-  ["sdk_invalid", /^(Execution host (SDK |requires the pinned)|Native execution (requires|SDK signature|SDK changed)|Gateway executor artifact does not match|Execution generation requires|Execution SDK did not stop)/],
-  ["receipt_invalid", /^(Execution host ownership receipt is (invalid|unreadable)|Native execution ownership receipt is invalid|Execution generation receipt is invalid|Native execution (SDK identity|death metadata) is invalid|Execution host capabilities are invalid|Private preference lock is invalid)/],
-];
-/**
- * The refusal for a native-home receipt left under another configuration or spelling of the native home: it keeps the fixed
- * prefix the control API passes through and names the receipt to move aside, home-relative, so nothing else is shown.
- */
-function nativeIdentityRefusal(nativeHome: string): Error {
-  const receipt = nativeHomeOwnerPath(nativeHome); const home = homedir();
-  const shown = receipt.startsWith(home + "/") ? "~" + receipt.slice(home.length) : receipt;
-  return new Error(`Native execution ownership changed; existing ownership was preserved. Move ${shown} aside once no other gateway configuration uses this native home, and this host takes it at the next native request`);
-}
-/** The SDK's fixed socket folder: a missing one was the 2026-10-16 reboot incident, reported as overloaded by the turn classifier. */
-const sdkSocketFolder = /(^|\/)codex-daemon-\d+(\/|$)/;
-/**
- * Classifies a failed host start for telemetry and retry policy. It reads the error's fixed message, its errno code and,
- * for a missing file, whether the path lies in the SDK's socket folder; none of them is ever returned or logged.
- */
-export function hostFailureReason(error: unknown): HostFailureReason {
-  if (!error || typeof error !== "object") return "other";
-  const { message, code, path } = error as { message?: unknown; code?: unknown; path?: unknown };
-  const text = typeof message === "string" ? message : "";
-  if (text.startsWith("Execution SDK socket directory is missing") || code === "ENOENT" && typeof path === "string" && sdkSocketFolder.test(path)) return "sdk_dir_missing";
-  if (sdkFailures.has(error)) return "sdk_invalid";
-  for (const [reason, pattern] of failureMessages) if (pattern.test(text)) return reason;
-  if (code === "EADDRINUSE") return "socket_occupied";
-  if (typeof code === "string" && /^E[A-Z0-9]+$/.test(code) || /^(Execution (host|SDK socket) directory must be private|Execution ownership archive is full)/.test(text)) return "io_error";
-  return "other";
-}
-
-/** Refusals whose fixed text the control API passes through unchanged; anything else is masked (see executionErrorMessage). */
-const passedThrough = /^(Invalid execution(?: probe)?|Execution descriptor|A gateway generation|Four gateway generations|Execution host (is (closing|quiescing)|does not offer)|Invalid native execution|This (Mac's gateway service is moving to the newer release|app and this Mac's gateway service run different gateway releases)|Native execution (startup settings differ|SDK exited|launch (is unconfirmed|changed during replacement)|remote-control flag conflicts|ownership (is held by a live owner|changed))|Invalid loaded-chat|Multiple gateway generations|Unknown execution host)/;
-/**
- * The message a failed control request answers with. A fixed refusal passes through; anything else may carry a path or a
- * value, so it is masked, but the mask names the fixed failure class and the host records `execution_request_failed` with the
- * method and that class, so a masked failure can be diagnosed from telemetry (2026-11-03: hours of "Execution operation
- * failed" whose cause, an SDK selection refusal, was visible nowhere). The text and the class never contain the original message.
- */
-export function executionErrorMessage(method: unknown, error: unknown): string {
-  if (error instanceof Error && passedThrough.test(error.message)) return error.message;
-  const reason = hostFailureReason(error);
-  telemetry("execution_request_failed", { method: typeof method === "string" && /^[a-z]+\/[A-Za-z]+$/.test(method) ? method : "other", reason });
-  return `Execution operation failed (${reason}); managed chat ownership was preserved`;
-}
 
 /** How long `release_skew_refused` is held back after one was recorded (ms); `GATEWAY_RELEASE_SKEW_EVENT_MS` shortens it for tests. */
 const skewEventGapMs = (): number => Number(process.env.GATEWAY_RELEASE_SKEW_EVENT_MS) || 60_000;
@@ -202,54 +106,11 @@ export async function startExecutionHost(options: ExecutionHostOptions): Promise
   const maintenanceCandidateLimit = options.maintenance?.candidateLimit ?? 8;
   const maintenanceProbeConcurrency = options.maintenance?.probeConcurrency ?? 2;
   let writes: Promise<void> = Promise.resolve(); let serial: Promise<unknown> = Promise.resolve(); let controlEpoch = 0; let pending = 0;
+  // Runs `run` after the work already queued; the queue is how acquires, finds and idle checks are kept from overlapping.
+  const queue = <T>(run: () => Promise<T>): Promise<T> => { const operation = serial.then(run); serial = operation.catch(() => undefined); return operation; };
   const runtimeSha256 = runtime?.binarySha256 ?? sdk.sdkSha256;
-  const attestation = (): ExecutionHostAttestation | undefined => {
-    if (!identity) return;
-    const generations = [...engines.values()].filter(engine => !engine.closed && engine.owner.pid > 0).map(engine => ({
-      revision: engine.record.revision,
-      fingerprint: engine.fingerprint,
-      toolModes: engine.descriptor.catalog.models.map(row => typeof row.tool_mode === "string" ? row.tool_mode : "unset"),
-      runtimeBinarySha256: engine.descriptor.gatewaySdkSha256 ? runtimeSha256 : sdk.sdkSha256,
-    })).sort((left, right) => left.revision.localeCompare(right.revision) || left.fingerprint.localeCompare(right.fingerprint));
-    const compatibleGenerations = codeModeAvailable ? generations.length : generations.filter(row => row.toolModes.every(mode => mode === "direct")).length;
-    return {
-      ...identity,
-      catalogFingerprint: createHash("sha256").update(canonicalJson(generations)).digest("hex"),
-      sdkSha256: runtimeSha256,
-      compatible: compatibleGenerations === generations.length,
-      activeGenerations: generations.length,
-      compatibleGenerations,
-      incompatibleGenerations: generations.length - compatibleGenerations,
-    };
-  };
-  let probe: ExecutionProbeManager | undefined; let probing: Promise<ScrubbedExecutionProbeReport> | undefined;
-  let lastProbe: ScrubbedExecutionProbeReport | undefined; let lastProbeAt = Number.NEGATIVE_INFINITY;
-  const probeMatches = (report: ScrubbedExecutionProbeReport, current: ExecutionHostAttestation | undefined): boolean => !!current
-    && report.hostPid === current.hostPid && report.startedAtMs === current.startedAtMs && report.runningRelease === current.runningRelease
-    && report.sourceCommit === current.sourceCommit && report.catalogFingerprint === current.catalogFingerprint && report.sdkSha256 === current.sdkSha256;
-  const executionProbe = (params: Message): Promise<ScrubbedExecutionProbeReport> => {
-    if (Object.keys(params).length) return Promise.reject(new Error("Invalid execution probe"));
-    if (stopping) return Promise.reject(new Error("Execution host is closing"));
-    if (quiescing) return Promise.reject(new Error("Execution host is quiescing for an idle restart"));
-    if (lastProbe && Date.now() - lastProbeAt < 30_000 && probeMatches(lastProbe, attestation())) return Promise.resolve(lastProbe);
-    lastProbe = undefined;
-    probe ??= new ExecutionProbeManager({
-      // Revalidate the runtime the host selected at startup, while refusing a
-      // repaired or replaced package as a new selection. A host that started
-      // on the legacy app SDK cannot prove a packaged-SDK canary and must be
-      // restarted before it adopts one.
-      runtime: selectedRuntime,
-      snapshot: (): ExecutionHostIdentity & { catalogFingerprint: string } => {
-        const value = attestation();
-        if (!value) throw new Error("Execution host identity is unavailable");
-        return value;
-      },
-    });
-    probing ??= probe.run().then(value => {
-      lastProbe = value; lastProbeAt = Date.now(); return value;
-    }).finally(() => { probing = undefined; });
-    return probing;
-  };
+  const attestation = hostAttestation({ identity, engines: () => engines.values(), codeModeAvailable, runtimeSha256, sdkSha256: sdk.sdkSha256 });
+  const probe = hostProbe({ attestation, selectedRuntime, stopping: () => stopping, quiescing: () => quiescing });
   // Release skew: a generation request that names another release's gateway SDK. The adapter is newer when its SDK is the
   // installed (pending) release's, and older otherwise. Each direction is recorded at most once per `skewEventGapMs`, with the
   // refusals since the last record; a newer adapter also marks its release urgent for the supervisor (see `skewRefused`).
@@ -461,9 +322,9 @@ export async function startExecutionHost(options: ExecutionHostOptions): Promise
       }
       return record ?? { found: false };
     }
-    if (method === "execution/probe") return executionProbe(params);
+    if (method === "execution/probe") return probe.run(params);
     if (method === "execution/status") {
-      const currentAttestation = attestation();
+      const currentAttestation = attestation(); const lastProbe = probe.last();
       return { version: 1, pid: process.pid, quiescing, capabilities, nativeHomeOwned: capabilities.includes("native") && nativeLease !== undefined,
       ...(currentAttestation ? { attestation: currentAttestation } : {}),
       ...(lastProbe ? { lastProbe } : {}),
@@ -532,69 +393,10 @@ export async function startExecutionHost(options: ExecutionHostOptions): Promise
     });
     serial = operation.catch(() => undefined); return operation;
   };
-  // Chats seen running at the last quiet check, when a turn last ended, and since when each settling chat (one whose turns
-  // cannot be listed) has been seen settled. A chat that was running then and is not now (its turn ended, it was unloaded, or
-  // its engine exited, which clears its turns) ended at the latest now.
-  let runningSeen = new Set<string>(); let lastTurnEndedAtMs = Number.NEGATIVE_INFINITY; let settlingSince = new Map<string, number>();
-  // Since when every quiet check found something it could not read; undefined after a check that read everything.
-  let unreadableSince: number | undefined;
-  /**
-   * The upgrade's second rule, next to prepareStop: leases and loaded chats do not block it, a turn does. Quiet (the
-   * loaded-chat count) only when no engine, gateway or native, has a turn running or waiting for an approval or input, no chat
-   * keeps a background terminal, no turn ended within `quietMs`, every chat whose turns cannot be listed has been seen settled
-   * for `quietMs`, and every loaded chat could be read; otherwise the first reason it is not. Like prepareStop it runs in the
-   * serial queue and closes the gate itself, so no acquire or find runs between this check and the close; resume() reopens it.
-   * Turns start on engine sockets, not here, so this host cannot hold one back. A quiet verdict is therefore checked once more,
-   * by a status-only look at every engine, just before the gate closes; a turn that starts after that last look (a few
-   * milliseconds, in which the host asks each engine only for its chats' status) and before the supervisor stops can still be cut,
-   * as at any service restart, and continues from saved history after a resume. Undefined while the host is stopping or its gate
-   * is already closed.
-   */
-  const prepareQuietStop = (quietMs = defaultQuietMs): Promise<QuietStop | undefined> => {
-    const operation = serial.then(async (): Promise<QuietStop | undefined> => {
-      controlEpoch++;
-      if (stopping || quiescing) return;
-      const owned: Array<[string, ExecutionEngine | NativeExecutionEngine]> = [...engines.values()].map(engine => [engine.record.revision, engine]);
-      if (native) owned.push(["native", native]);
-      const running = new Set<string>(); const settling = new Set<string>(); let loadedChats = 0; let unknown = 0; let terminals = 0; let tooMany = false;
-      let endedAtMs = Number.NEGATIVE_INFINITY;
-      let readFailed = false;
-      for (const [key, engine] of owned) {
-        if (engine.closed) continue;
-        // Each engine on its own: one that cannot be read must not hide a turn running in another.
-        let activity: Awaited<ReturnType<typeof engineActivity>>;
-        try { activity = await engineActivity(engine.record.socketPath, engine.owner.socket, quietMs); } catch { readFailed = true; continue; }
-        loadedChats += activity.loaded.length; unknown += activity.unknown; terminals += activity.terminals; tooMany ||= activity.tooMany;
-        for (const threadId of activity.running) running.add(`${key}\0${threadId}`);
-        for (const threadId of activity.settling) settling.add(`${key}\0${threadId}`);
-        if (activity.lastEndedAtMs !== undefined) endedAtMs = Math.max(endedAtMs, activity.lastEndedAtMs);
-      }
-      const now = Date.now();
-      if (readFailed || unknown) unreadableSince ??= now; else unreadableSince = undefined;
-      const unreadableExpired = unreadableSince !== undefined && now - unreadableSince >= unreadableQuietLimitMs();
-      // An engine it could not read breaks the settled watch too.
-      if (readFailed) { settlingSince = new Map(); if (!unreadableExpired) return { wait: "unreadable" }; }
-      if ([...runningSeen].some(chat => !running.has(chat))) endedAtMs = Math.max(endedAtMs, now);
-      runningSeen = running; lastTurnEndedAtMs = Math.max(lastTurnEndedAtMs, Math.min(endedAtMs, now));
-      settlingSince = new Map([...settling].map(chat => [chat, settlingSince.get(chat) ?? now]));
-      const wait: QuietWait | undefined = running.size ? "running" : terminals ? "background_terminal" : tooMany ? "too_many" : unknown && !unreadableExpired ? "unreadable"
-        : [...settlingSince.values()].some(since => now - since < quietMs) ? "ephemeral_settling" : now - lastTurnEndedAtMs < quietMs ? "recent_turn" : undefined;
-      if (wait) return { wait };
-      // The verdict above is as old as the longest read; look at every engine's chats once more, status only, right before the close.
-      for (const [, engine] of owned) {
-        if (engine.closed) continue;
-        const last = await engineBusy(engine.record.socketPath, engine.owner.socket, false).catch(() => "unreadable" as const);
-        if (last === "running") return { wait: "running" };
-        if (last !== "idle" && !unreadableExpired) return { wait: "unreadable" };
-      }
-      if (stopping) return;
-      if (unreadableExpired) telemetry("execution_host_unreadable_released", { minutes: Math.floor((now - unreadableSince!) / 60_000) });
-      quiescing = true; return { loadedChats };
-    });
-    serial = operation.catch(() => undefined); return operation;
-  };
+  const prepareQuietStop = quietStop({ queue, interfere: () => { controlEpoch++; }, stopping: () => stopping, quiescing: () => quiescing, quiesce: () => { quiescing = true; },
+    engines: () => engines.values(), native: () => native });
   const close = (): Promise<void> => closed ||= (async () => {
-    stopping = true; skew.stop(); if (maintenanceTimer) clearInterval(maintenanceTimer); await probe?.close(); for (const socket of sockets.clients) socket.terminate();
+    stopping = true; skew.stop(); if (maintenanceTimer) clearInterval(maintenanceTimer); await probe.close(); for (const socket of sockets.clients) socket.terminate();
     const stoppedServer = new Promise<void>(resolve => server.close(() => resolve()));
     server.closeAllConnections();
     const stoppedEngines = [...engines.values()];
