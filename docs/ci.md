@@ -1,8 +1,9 @@
 ---
-summary: 'Free hosted gate on owner pushes; paid CI stays manual behind production opt-ins.'
+summary: 'Free hosted gate on owner pushes; paid CI stays manual behind production opt-ins, with its cost rules.'
 read_when:
-  - Changing CI runners or platform-specific tests
+  - Changing CI runners, release triggers or platform-specific tests
   - Checking the source validation gate
+  - Requesting a production build or investigating Actions charges
 ---
 
 # CI
@@ -12,7 +13,7 @@ schedule triggers: a branch push, a PR (including into `production`), a tag, or
 a schedule never starts it. The free [gate workflow](#gate-workflow) is the one
 exception: it runs on the owner's pushes. The `production` workflow is also
 disabled at the repository level (paused manually on October 14, 2026 per the
-[CI cost policy](ci-cost-policy.md)), so **all paid hosted builds are paused** until
+[cost rules](#cost-rules)), so **all paid hosted builds are paused** until
 Edi re-enables it and dispatches it himself. See [releasing](RELEASING.md) for
 the release side of the same pause.
 
@@ -115,6 +116,29 @@ Two executable guards read the actual workflow and fail if anyone widens it:
 - `ruby scripts/test-ci-cost-policy.rb` parses the same YAML with the standard
   library and applies the same manual-only policy to every hosted job, native
   or not, including mutation coverage for ungated or under-gated jobs and
-  added automatic triggers. See [ci-cost-policy](ci-cost-policy.md).
+  added automatic triggers. See [cost rules](#cost-rules).
 
 Run both locally before touching CI; neither requires a hosted run.
+
+## Cost rules
+
+Hosted minutes stay paused until Edi explicitly requests a production build.
+Mixed workflows that contain a Mac job are paused as a whole, so their Linux
+lanes do not run either.
+
+- Triggers stay `workflow_dispatch` only. No push, pull_request, schedule,
+  workflow_run, merge_group or repository_dispatch entry may return.
+- Promote the reviewed workflow changes to `production` before requesting a
+  build. Do not dispatch historical tags that contain old workflow definitions,
+  rerun old paid jobs, or enable a workflow merely to check its configuration.
+  Configuration checks use the local policy guards above.
+- The `production` workflow remains `disabled_manually`; the guards must never
+  be used to enable or dispatch it. Release and package workflows stay disabled.
+- Publication, where present, needs its own affirmative publish input; a
+  diagnostic run is never a substitute for release verification.
+- An explicit production build still incurs normal GitHub charges; the guards
+  are not a zero-dollar account cap.
+- The [gate workflow](#gate-workflow) is exempt. It runs on a standard
+  `ubuntu-24.04-arm` runner, which GitHub does not bill for public repositories,
+  and `scripts/test-ci-cost-policy.rb` checks that every job in it stays on that
+  runner, because a larger runner or a Mac would be billed.

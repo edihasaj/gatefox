@@ -3,7 +3,7 @@ import { ProviderError } from "./provider.js";
 import { nativeClaudeCalls, nativeClaudeReasoning } from "./claude-calls.js";
 
 /** Token counts from the CLI. Grok reports input_tokens including cache reads; the shape is the shared ACP one. */
-import { acpUsage, type AcpTokens } from "./acp-usage.js";
+import { type AcpTokens } from "./acp-usage.js";
 
 export { acpUsage as grokUsage } from "./acp-usage.js";
 export type GrokTokens = AcpTokens;

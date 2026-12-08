@@ -6,7 +6,7 @@ import { modelCatalog } from "../catalog.js";
 import { autoReviewModels, isAutoReviewModel, readAutoReviewAdvertisement } from "../auto-review.js";
 import { noReviewers, nodeReplFallback, sharedReviewMessages, withFallback } from "../codex-native-rows.js";
 import { DesktopCatalog } from "../desktop-catalog.js";
-import type { GatewayConfig, ProviderConfig } from "../config.js";
+import type { ProviderConfig } from "../config.js";
 import { shimFiles } from "./shim-fixture.js";
 
 type Row = Record<string, unknown>;

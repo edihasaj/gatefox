@@ -15,7 +15,6 @@ const revision = "a".repeat(64);
 const id = (tail: string) => `018f5d11-1234-7abc-8def-${tail}`;
 const gateway = id("000000000002");
 const native = id("000000000001");
-const peer = id("000000000003");
 
 const deferred = <T>() => {
   let resolve!: (value: T) => void;

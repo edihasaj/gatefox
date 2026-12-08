@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { createServer, type Server } from "node:http";
+import { createServer } from "node:http";
 import test from "node:test";
 import { noToolsOutputRecoveryRequest, relayNoToolsOutput, type NoToolsOutputRecovery } from "../claude-desktop-no-tools.js";
 import type { QwenTokenizer } from "../claude-desktop-tokenizer.js";

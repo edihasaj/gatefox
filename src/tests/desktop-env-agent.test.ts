@@ -276,7 +276,7 @@ test("gateway uninstall removes the agent through the desktop unregister step", 
 const guiPrint = (environment: string[]) => ["gui/501 = {", "\ttype = login", "\tenvironment = {", ...environment.map(line => `\t\t${line}`), "\t}",
   "\tdefault environment = {", "\t\tCODEX_CLI_PATH => /wrong/default", "\t}", "\tservices = {", "\t\tCODEX_CLI_PATH => /wrong/service", "\t}", "}"].join("\n");
 /** Session seam: `print gui/<uid>` answers `printed` (or fails), while `getenv` answers what an SSH session would see. */
-const sessionExec = (f: Fixture, printed: string | undefined, getenvValue = "", forceGetenv = ""): LaunchctlExec => async (file, args) => {
+const sessionExec = (f: Fixture, printed: string | undefined, getenvValue = "", forceGetenv = ""): LaunchctlExec => async (_file, args) => {
   f.calls.push(args.join(" "));
   if (args[0] === "print" && args[1] === `gui/${process.getuid!()}`) { if (printed === undefined) throw new Error("print failed"); return { stdout: printed }; }
   if (args[0] === "getenv") return { stdout: args[1] === PATH_KEY ? getenvValue : forceGetenv };

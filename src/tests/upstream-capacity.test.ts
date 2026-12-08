@@ -216,8 +216,7 @@ test("a stalled fetch or response body is bounded by the same deadline", async (
   }
 });
 
-const key = (models: string[]): string => JSON.stringify([...models].sort());
-const replica = (limit: number, models: string[] = configured): UpstreamCapacityFact => ({ limit, observedAt: nowMs });
+const replica = (limit: number, _models: string[] = configured): UpstreamCapacityFact => ({ limit, observedAt: nowMs });
 const opted = (extra: Partial<ProviderConfig> = {}): ProviderConfig => provider({ capacityDiscovery: true, models: Object.fromEntries(configured.map(m => [m, m])), ...extra });
 
 const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));

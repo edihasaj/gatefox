@@ -277,7 +277,7 @@ test("an upgrade the engine answers badly is recorded as unavailable and reports
   const sink = await collector();
   const folder = await shortFolder("gw-wsb-");
   const path = join(folder.directory, "rpc.sock");
-  const server = createServer((request, response) => { response.writeHead(400).end("nope"); });
+  const server = createServer((_request, response) => { response.writeHead(400).end("nope"); });
   server.listen(path); await once(server, "listening"); await chmod(path, 0o600);
   const connection = new SocketAppServerConnection(path, async () => {}, () => {}, { connectTimeoutMs: 5000 });
   try {

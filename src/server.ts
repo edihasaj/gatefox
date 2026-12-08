@@ -1,8 +1,5 @@
-import type { ConfigRejection } from "./config-rejection.js";
-import { createServer, type IncomingMessage, type ServerResponse, type Server } from "node:http";
-import type { Duplex } from "node:stream";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
-import { setTimeout as delay } from "node:timers/promises";
 import { gatewayToken, validBearer, type GatewayConfig, type ProviderConfig } from "./config.js";
 import { ClaudeSubscription } from "./providers/claude.js";
 import { CopilotSubscription, retireUnconfiguredCopilotScopes } from "./providers/copilot.js";
@@ -29,8 +26,7 @@ import { modelCatalog } from "./catalog.js";
 import { reasoningScope, restoreReasoning, wrapReasoning } from "./protocol/reasoning-state.js";
 import { classifyProviderFailure, providerFailureDiagnostic, providerFailureStatus, streamFailureCode, translationFailureFields, unsupportedCompactionFailure } from "./provider-failure.js";
 import { AdmissionRegistry } from "./admission-registry.js";
-import { UpstreamCapacityWatcher, type UpstreamCapacityDeps } from "./upstream-capacity.js";
-import { bindServerAdmission, type HandlerAdmissionState } from "./server-admission.js";
+import { UpstreamCapacityWatcher } from "./upstream-capacity.js";
 import type { AdmissionGate } from "./admission.js";
 import { ProviderPool, pooledLoad, poolMembers } from "./provider-pool.js";
 import { PoolReach } from "./provider-pool-reach.js";
@@ -41,16 +37,13 @@ import { ProviderUsageStore } from "./provider-usage.js";
 import { ObservedContextWindows } from "./model-refresh.js";
 import { accountSignal, definiteSignInFailure } from "./account-watch/watch.js";
 import { telemetry } from "./telemetry.js";
-import { flushRecords, gatewayMarkedId, recordUsage, usageLedgerMarks, type LedgerStatus } from "./usage-ledger.js";
+import { gatewayMarkedId, recordUsage, usageLedgerMarks, type LedgerStatus } from "./usage-ledger.js";
 import { releaseState } from "./self-update.js";
 import { reportException } from "./error-report.js";
 import type { ClaudeLimit } from "./providers/claude-usage.js";
 import type { CodexUsageObserver } from "./providers/codex-usage.js";
-import { runShutdownHooks, runtimeBusy, shutdownDrainMs } from "./runtime-activity.js";
 import { autoReviewModels, isAutoReviewModel } from "./auto-review.js";
-export { autoReviewProvider, autoReviewTarget, nativeModelAlias } from "./model-routing.js";
 import { autoReviewTarget, nativeModelAlias } from "./model-routing.js";
-import { hasPlanLogin } from "./auth/chatgpt.js";
 import { gatewayInfoPath, gatewayInfoPayload } from "./gateway-info.js";
 import { pickerHiddenAliases } from "./model-auto-latest/metadata.js";
 import { handleUpgrade, isUpgradeRequest, requestPath, sendUpgradeRefusal } from "./server-upgrade.js";
@@ -60,176 +53,23 @@ import { ManagedRouter, managedReasoningRequest } from "./managed-routing.js";
 import { resolveManagedRequest } from "./server-managed-routing.js";
 import { claudeRecoveryPath } from "./claude-session-recovery.js";
 import { serveClaudeRecovery } from "./claude-session-recovery-http.js";
+import { body, waitForDrain, unknownModelMessage } from "./server-request.js";
+import { drainUsage, adoptGatewayHandler } from "./server-drain.js";
+import { advertisedReviewers } from "./server-reviewers.js";
+import type { AbortCause, GatewayFailure, GatewayHandler, GatewayServer, GatewayStartOptions } from "./server-types.js";
+export { autoReviewProvider, autoReviewTarget, nativeModelAlias } from "./model-routing.js";
+export { maxRequestBytes, unknownModelMessage } from "./server-request.js";
+export { adoptGatewayHandler } from "./server-drain.js";
+export type { GatewayFailure, GatewayHandler, GatewayServer, GatewayStartOptions } from "./server-types.js";
 
 const send = (res: ServerResponse, status: number, value: unknown) => { res.writeHead(status, { "Content-Type": "application/json" }); res.end(JSON.stringify(value)); };
 /** What this release guarantees on the wire; `/health` advertises it so operators can tell an old daemon from a new one. */
 export const gatewayFeatures = ["responses-ws-426", "openai-internal-strip", "native-identity-v1", "managed-worker-routing-v1", "provider-pool-v1"];
-const waitForDrain = (res: ServerResponse, signal: AbortSignal) => new Promise<void>(resolve => {
-  const finished = () => { res.off("drain", finished); res.off("close", finished); signal.removeEventListener("abort", finished); resolve(); };
-  res.once("drain", finished); res.once("close", finished); signal.addEventListener("abort", finished, { once: true });
-  if (!res.writableNeedDrain || res.destroyed || signal.aborted) finished();
-});
-/** After a request stops early, how long its provider may take to hand over usage it already received. */
-const usageDrainMs = 3000;
-/**
- * Reads a stopped provider on, for its usage only, until it ends or `usageDrainMs` passes: a model call that was billed
- * before the caller left still reaches the ledger and telemetry. A provider still running after that is closed.
- */
-async function drainUsage(source: AsyncIterator<InferenceEvent>, take: (event: InferenceEvent) => void): Promise<void> {
-  let timer: NodeJS.Timeout | undefined;
-  const expired = new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), usageDrainMs); });
-  try {
-    for (;;) {
-      const step = await Promise.race([source.next(), expired]);
-      if (!step) { void Promise.resolve(source.return?.()).catch(() => undefined); return; }
-      if (step.done) return;
-      take(step.value);
-    }
-  } catch { /* A stopped provider ends by throwing; the usage it reported is already taken. */ }
-  finally { clearTimeout(timer); }
-}
-/** The reviewer slugs this gateway can serve to a Codex login right now; any failure advertises nothing. */
-async function advertisedReviewers(config: GatewayConfig): Promise<string[]> {
-  try {
-    const served: string[] = [];
-    for (const slug of autoReviewModels) {
-      const target = autoReviewTarget(config, slug);
-      // An alias spelled exactly like the slug takes the request, so it must really name the reviewer model; one that
-      // points at another model would run the reviews on that model while the catalog claimed the native reviewer.
-      const named = config.providers.find(provider => Object.hasOwn(provider.models, slug));
-      if (named && named.models[slug] !== slug) continue;
-      if (target?.type === "codex-subscription" && target.credentialFile && await hasPlanLogin(target.credentialFile)) served.push(slug);
-    }
-    return served;
-  } catch { return []; }
-}
 
 export function createProvider(config: ProviderConfig, onUsage?: (limit: ClaudeLimit) => Promise<void>, onContextWindow?: (model: string, contextWindow: number) => void, onCodexUsage?: CodexUsageObserver): Provider {
   return config.type === "claude-subscription" ? new ClaudeSubscription(config, onUsage, onContextWindow) : config.type === "copilot-subscription" ? new CopilotSubscription(config) : config.type === "grok-subscription" ? new GrokSubscription(config, onContextWindow) : config.type === "gemini-subscription" ? new GeminiSubscription(config, onContextWindow) : config.type === "anthropic-api" ? new AnthropicAPI(config) : config.type === "chat-completions-api" ? new ChatCompletionsAPI(config) : new ResponsesAPI(config, config.type === "codex-subscription" ? onCodexUsage : undefined);
 }
-/** Whole-request cap: it bounds gateway memory while letting the upstream set its own large limit. */
-export const maxRequestBytes = 64 * 1024 * 1024;
-/** Names a missing alias with only capped, safe characters. */
-export function unknownModelMessage(model: string): string {
-  const shown = model.replace(/[^A-Za-z0-9._/:@-]/g, "").slice(0, 80);
-  return `Model "${shown}" is not offered by this gateway; it may have been turned off. Choose another model for this chat.`;
-}
-async function body(req: IncomingMessage): Promise<ResponsesRequest> {
-  const chunks: Buffer[] = []; let size = 0;
-  for await (const chunk of req) { size += chunk.length; if (size > maxRequestBytes) throw new ProviderError("request_too_large", "Request exceeds 64 MiB", 413); chunks.push(chunk); }
-  let value: ResponsesRequest;
-  try { value = JSON.parse(Buffer.concat(chunks).toString()) as ResponsesRequest; } catch { throw new ProviderError("invalid_json", "Request must be valid JSON", 400); }
-  if (!value || typeof value !== "object" || typeof value.model !== "string" || (value.stream !== undefined && typeof value.stream !== "boolean")) throw new ProviderError("invalid_request", "model must be a string and stream must be a boolean", 400);
-  return value;
-}
-export type GatewayServer = Server & { restartWhenIdle(callback: () => void): boolean; isIdle(): boolean;
-  /** Writes the ledger row and the failure record of every request still running, with the usage it has reported so far; returns how many it wrote. */
-  recordPending(): number };
-type AbortCause = "timeout" | "cancelled" | "shutdown";
-export interface GatewayFailure {
-  event: "request_failed"; requestId: string; providerId?: string; model?: string;
-  durationMs: number; code: string; status: number; abortCause?: AbortCause;
-}
-export interface GatewayStartOptions {
-  /** Claude Desktop's private backend turns this off, because its frontend applies its own explicit native configuration. */
-  claudeNativeReview?: boolean;
-  heartbeatMs?: number; onFailure?: (failure: GatewayFailure) => void;
-  /** Test hook for observing one handler's admission lifetime. */
-  admissionRegistry?: AdmissionRegistry;
-  /** The temp folder whose Copilot parent the startup sweep reads; the OS temp folder by default. Tests pass a private one. */
-  copilotTempBase?: string;
-  /** Why the newest change to the configuration file is not applied, if it is not; `/health` reports it as `configRejected`. */
-  configRejection?: () => ConfigRejection | undefined;
-  /** Test hook: the availability collectors this handler reports from. */
-  availability?: AvailabilityService;
-  /** Test seams for the existing handler's opt-in upstream capacity collector. */
-  upstreamCapacity?: UpstreamCapacityDeps;
-}
-/**
- * One generation of request handling; a server can switch generations without closing its socket.
- * Members added after 0.3 are optional, so a generation adopted by an in-place upgrade still fits.
- */
-export interface GatewayHandler {
-  readonly admissionState?: HandlerAdmissionState;
-  adoptAdmissions?(state: HandlerAdmissionState, legacyBusy: () => boolean): void;
-  readonly handle: (req: IncomingMessage, res: ServerResponse) => void; isIdle(): boolean;
-  /** Refuses an HTTP upgrade (a WebSocket handshake among them) on its raw socket; no admission, no provider. */
-  handleUpgrade?(req: IncomingMessage, socket: Duplex, head: Buffer): void;
-  /** Aborts running requests; "shutdown" fails them as retryable. Returns how many it aborted. */
-  abortAll(reason?: "shutdown"): number | void;
-  /**
-   * New inference gets a retryable 503 from now on, and requests not yet admitted fail
-   * as retryable before any provider work. Returns how many admitted requests still run.
-   */
-  beginDrain?(): number;
-  /**
-   * Records, as failed, every running request that has not been recorded, with the usage its provider reported so far, and
-   * returns how many. A process calls this just before it exits, so a request it stops mid-stream still reaches the ledger.
-   */
-  recordPending?(): number;
-  /** Stops this generation's background work for good once a newer generation takes its requests. */
-  retire?(): void;
-}
-type HandledServer = GatewayServer & { gatewayHandlers?: GatewayHandler[]; gatewayClose?: Server["close"]; gatewayClosing?: Promise<Error | undefined>;
-  gatewayUpgrade?: (req: IncomingMessage, socket: Duplex, head: Buffer) => void };
-const total = (values: Array<number | void>) => values.reduce<number>((sum, value) => sum + (typeof value === "number" ? value : 0), 0);
 const sendableTurnState = (value: unknown): value is string => typeof value === "string" && value.length <= maxTurnStateLength && /^[\x21-\x7e]+$/.test(value);
-
-/**
- * Stops accepting, lets running requests finish for shutdownDrainMs(), fails the rest as
- * retryable, then runs the process shutdown hooks. Resolves when the listener has closed.
- */
-async function drain(target: HandledServer, close: Server["close"]): Promise<Error | undefined> {
-  for (const handler of target.gatewayHandlers || []) handler.retire?.();
-  const closed = new Promise<Error | undefined>(resolve => close(error => resolve(error)));
-  const handlers = () => target.gatewayHandlers || [];
-  const idle = () => handlers().every(entry => entry.isIdle());
-  // A finished keep-alive connection would otherwise hold the close open until its idle timeout.
-  const settle = async (until: number) => { while (!idle() && Date.now() < until) { target.closeIdleConnections(); await delay(100); } target.closeIdleConnections(); };
-  const startedAt = Date.now(); const active = total(handlers().map(entry => entry.beginDrain?.()));
-  await settle(startedAt + shutdownDrainMs());
-  const drainedMs = Date.now() - startedAt; const aborted = total(handlers().map(entry => entry.abortAll("shutdown")));
-  // An aborted request keeps reading its provider for up to usageDrainMs, for usage only, and then records its ledger row:
-  // the final flush waits for that, so the spend of a request that stopped at shutdown is not left out.
-  await Promise.all([runShutdownHooks(1000), settle(Date.now() + usageDrainMs)]);
-  // A request still running now (its provider stayed silent past the usage drain) is recorded with what it reported so far.
-  total(handlers().map(entry => entry.recordPending?.()));
-  telemetry("server_drain", { active, drainedMs, aborted });
-  // An idle restart exits straight from its callback, so the record is written first.
-  await flushRecords();
-  return closed;
-}
-
-/**
- * Sends new requests on `server` to `handler`. Requests already running finish on the
- * generation that accepted them, so a release can replace the code that serves
- * requests without refusing a connection. Idle, close and restart cover every
- * generation still at work.
- */
-export function adoptGatewayHandler(server: Server, handler: GatewayHandler): GatewayServer {
-  const target = server as HandledServer;
-  const close = target.gatewayClose ??= server.close.bind(server);
-  for (const previous of target.gatewayHandlers || []) if (previous !== handler) previous.retire?.();
-  const binding = bindServerAdmission(server, handler.admissionState, (target.gatewayHandlers || []).filter(previous => previous !== handler));
-  if (binding) handler.adoptAdmissions?.(binding.state, binding.legacyBusy);
-  target.gatewayHandlers = [...(target.gatewayHandlers || []).filter(previous => !previous.isIdle()), handler];
-  server.removeAllListeners("request"); server.on("request", handler.handle);
-  // Upgrades (WebSocket handshakes among them) never reach an inference path; the newest generation still at work refuses them.
-  const onUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer): void => {
-    const entry = (target.gatewayHandlers || []).slice().reverse().find(previous => previous.handleUpgrade);
-    if (entry?.handleUpgrade) entry.handleUpgrade(req, socket, head); else socket.destroy();
-  };
-  if (target.gatewayUpgrade) server.off("upgrade", target.gatewayUpgrade);
-  server.on("upgrade", onUpgrade); target.gatewayUpgrade = onUpgrade;
-  // Includes body uploads, catalog reads and process-wide work such as live provider sessions.
-  target.isIdle = () => (target.gatewayHandlers || []).every(entry => entry.isIdle()) && !runtimeBusy();
-  // The callback runs after the drain and the shutdown hooks, so an exit cannot cut them short.
-  const closing = () => target.gatewayClosing ??= drain(target, close);
-  target.close = ((callback?: (error?: Error) => void) => { void closing().then(error => callback?.(error)); return target; }) as HandledServer["close"];
-  target.recordPending = () => total((target.gatewayHandlers || []).map(entry => entry.recordPending?.()));
-  target.restartWhenIdle = callback => { if (!target.isIdle()) return false; void closing().then(() => callback()); return true; };
-  return target;
-}
 
 export async function startGateway(config: GatewayConfig, factory = createProvider, reload?: () => Promise<GatewayConfig>, options: GatewayStartOptions = {}): Promise<GatewayServer> {
   const handler = await createGatewayHandler(config, factory, reload, options);

@@ -121,3 +121,14 @@ it themselves when a write fails. Only a process killed between those two steps 
 and since 2.4.1 each live controller swap, removes such files from the top of the state folder once they are more
 than an hour old, so a service that has not restarted since a release shipped still sheds them. It removes only plain files of
 that exact shape: folders, links and any other name stay.
+
+## Code layout
+
+`ServiceSupervisor` (`src/service-supervisor.ts`) holds component state and the public methods. Like `AppServerBackends`,
+moved method bodies run with the instance as `this`, and members marked `@internal` are shared with these modules only.
+
+| Module | Holds |
+| --- | --- |
+| `service-supervisor-types.ts` | `Slot`, `ComponentState`, `PauseReason`, `UpgradeWait` and `RestartResult` |
+| `service-supervisor-relay.ts` | pausing a component, watching the relay and resuming on registration |
+| `service-supervisor-restart.ts` | idle restart, self upgrade and version-skew waits |

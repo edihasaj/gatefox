@@ -10,7 +10,7 @@ import { ClaudeSession } from "../providers/claude-session.js";
 import { evictable, idleMs, pinReplay, refusalHoldRelease, rememberEnd, replayPinned, sessionRegistry } from "../providers/claude-session-registry.js";
 import { systemPrefixCacheReadTokens, systemPrefixOnly } from "../providers/claude-usage.js";
 import { configureTelemetry, flushTelemetry, readTelemetry } from "../telemetry.js";
-import { installClaudeFixture, type ClaudeFixture, type FixtureScenario } from "./claude-cli-fixture.js";
+import { installClaudeFixture, type FixtureScenario } from "./claude-cli-fixture.js";
 import type { InferenceEvent, ResponsesInputItem, ResponsesRequest } from "../protocol/types.js";
 import type { InferenceContext } from "../providers/provider.js";
 

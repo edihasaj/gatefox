@@ -56,7 +56,7 @@ export function startHealthSchedule(options: HealthScheduleOptions): () => void 
 }
 
 /** The default tick: the same checks the command runs, with the push, and no printing. */
-function defaultRun(stateDirectory: string): (signal: AbortSignal) => Promise<void> {
+function defaultRun(_stateDirectory: string): (signal: AbortSignal) => Promise<void> {
   return async signal => {
     const { loadConfig } = await import("./config.js");
     const { configPath } = await import("./paths.js");

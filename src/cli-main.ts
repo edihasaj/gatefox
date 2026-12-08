@@ -9,7 +9,6 @@ import { readFile, writeFile, stat, mkdir } from "node:fs/promises";
 import { spawn, execFile } from "node:child_process";
 import { macSsh } from "./mac-ssh.js";
 import { promisify } from "node:util";
-import { fileURLToPath } from "node:url";
 import { loadConfig, gatewayToken, writePrivateJson, type GatewayConfig } from "./config.js";
 import { signIn } from "./auth/chatgpt.js";
 import { knownContextWindows, modelCatalog, discoverModels, loadDiscoveredModels } from "./catalog.js";

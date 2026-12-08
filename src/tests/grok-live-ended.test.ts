@@ -4,13 +4,12 @@ import { execFile } from "node:child_process";
 import { chmod, copyFile, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { fileURLToPath } from "node:url";
 import { grokEndedFile, grokEndedLimits } from "../providers/grok-ended-store.js";
 import { grokLimits } from "../providers/grok-live-session.js";
 import { fixedReason, grokEndReasons, grokStopReason, grokStopReasons } from "../providers/grok-reasons.js";
 import { ProviderError } from "../providers/provider.js";
 import { readTelemetry } from "../telemetry.js";
-import { adapter, alive, callIds, harness, live, outputFor, sleep, turn, until, user } from "./grok-live-harness.js";
+import { adapter, alive, callIds, harness, live, sleep, turn, until, user } from "./grok-live-harness.js";
 
 const run = promisify(execFile);
 const rejected = (promise: Promise<unknown>) => promise.then(() => undefined, error => error as ProviderError);

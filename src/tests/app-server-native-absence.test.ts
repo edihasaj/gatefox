@@ -26,7 +26,7 @@ const config = async (): Promise<GatewayConfig> => ({ version: 1, port: 3457, st
 
 test("router returns the SDK's own resume answer for a chat no SDK knows", async () => {
   const calls: string[] = [];
-  const router = new AppServerRouter(await config(), async (method, params) => { calls.push(method); return sdk(method); });
+  const router = new AppServerRouter(await config(), async (method, _params) => { calls.push(method); return sdk(method); });
   await router.initialize();
   await assert.rejects(router.request("thread/resume", { threadId: id }), { code: -32600, message: `no rollout found for thread id ${id}` });
   assert.deepEqual(calls, ["thread/read", "thread/resume"]);

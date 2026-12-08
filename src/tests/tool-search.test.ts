@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ResponsesTranslationError, responsesToChatRequest } from "../protocol/request.js";
+import { responsesToChatRequest } from "../protocol/request.js";
 import { ResponsesWriter } from "../protocol/responses.js";
 import { ChatCompletionsAPI } from "../providers/chat-completions-api.js";
 import { ResponsesAPI } from "../providers/responses-api.js";
@@ -20,10 +20,6 @@ const exec = { type: "function", name: "exec_command", description: "Run", param
 const request = (): ResponsesRequest => ({ model: "upstream", stream: true, tools: [exec, searchTool, { type: "namespace", name: "ns", description: "n", tools: [] }],
   input: [{ type: "message", role: "user", content: "find it" }, searchCall, searchOutput, { type: "message", role: "user", content: "now use it" }] } as unknown as ResponsesRequest);
 
-async function reasonOf(run: () => unknown): Promise<[string, string | undefined]> {
-  try { await run(); } catch (error) { if (error instanceof ResponsesTranslationError) return [error.reason, error.itemType]; throw error; }
-  throw new Error("expected a translation failure");
-}
 async function drain(source: AsyncIterable<InferenceEvent>): Promise<InferenceEvent[]> { const events: InferenceEvent[] = []; for await (const event of source) events.push(event); return events; }
 
 test("every route skips tool_search and its items, and a route without search keeps the tools a search loaded", () => {

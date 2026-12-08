@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { connect } from "node:net";
 import { grokLimits, grokTestHooks } from "../providers/grok-live-session.js";
-import { GrokMcpServer } from "../providers/grok-mcp-http.js";
+import { AcpMcpServer as GrokMcpServer } from "../providers/acp-mcp-http.js";
 import { ProviderError } from "../providers/provider.js";
 import { adapter, alive, harness, live, until, user, turn, outputFor } from "./grok-live-harness.js";
 

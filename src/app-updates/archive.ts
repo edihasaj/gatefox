@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { constants, createReadStream } from "node:fs";
 import { lstat, mkdir, open, readdir } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, posix, resolve } from "node:path";
 import { createGunzip, createInflateRaw } from "node:zlib";
 import type { Command } from "./types.js";
 import { ARCHIVE_EXTRACT_TIMEOUT_MS } from "./limits.js";
