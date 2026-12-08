@@ -1,5 +1,5 @@
 ---
-summary: 'Manual-only hosted CI behind production opt-ins, its cost rules, and the local gates that run every change.'
+summary: 'Free hosted gate on owner pushes; paid CI stays manual behind production opt-ins, with its cost rules.'
 read_when:
   - Changing CI runners, release triggers or platform-specific tests
   - Checking the source validation gate
@@ -8,31 +8,28 @@ read_when:
 
 # CI
 
-Hosted CI is manual-only. The workflow has no push, pull-request, or schedule
-triggers: a branch push, a PR (including into `production`), a tag, or a
-schedule never starts a hosted runner. The `production` workflow is also
-disabled at the repository level (paused manually on October 14, 2026; see
-[cost rules](#cost-rules)), so **all hosted builds are paused** until
+The `CI` workflow (`ci.yml`) is manual-only. It has no push, pull-request, or
+schedule triggers: a branch push, a PR (including into `production`), a tag, or
+a schedule never starts it. The free [gate workflow](#gate-workflow) is the one
+exception: it runs on the owner's pushes. The `production` workflow is also
+disabled at the repository level (paused manually on October 14, 2026 per the
+[cost rules](#cost-rules)), so **all paid hosted builds are paused** until
 Edi re-enables it and dispatches it himself. See [releasing](RELEASING.md) for
 the release side of the same pause.
 
-## Home CI
+## Gate workflow
 
-`.github/workflows/home-ci.yml` runs the full gate (`npm ci`, build, check, test) on an
-isolated self-hosted runner for each push to `main` or `production` and for manual runs.
-It uses no hosted minutes. Because this repository is public, the runner is guarded in
-three places:
+`.github/workflows/gate.yml` runs the full gate (`npm ci`, build, check, test) on a
+standard GitHub-hosted `ubuntu-24.04-arm` runner for each of the owner's pushes to `main`
+or `production` and for manual runs. Standard hosted runners are free for public
+repositories, so it uses none of the account's included Actions compute. It moved off the
+home `public-ci` VM on December 8, 2026 to reduce load on the home machines.
 
-| Guard | Where | What it stops |
-| --- | --- | --- |
-| Trust check before a runner exists | `edihasaj/home-runners` control Worker (`control/src/trust.ts`) | It registers a one-job runner only for a queued job in a `home-ci.yml` run that `edihasaj` started from `main` or `production` by push or manual run. A fork pull request can edit `runs-on` but never gets a runner; its job just waits. |
-| Same check inside the VM | `job-started` hook (`broker/hooks/trust_check.py`) | Repeats the check from the job's own GitHub context and fails the job before any step runs. |
-| Isolation | Separate `public-ci` VM and host key | Never shared with private repositories; egress firewall blocks the Mac host, home LAN and Tailscale. Broker and hooks are root-owned. |
-
-The workflow has a read-only token, uses no secrets, does not keep checkout credentials,
-and never prints the environment or host details, because its logs are public.
-`scripts/tests/home-ci-policy.test.mjs` enforces that and runs as the job's first step.
-Pull requests from forks get no home CI.
+The job runs only when `edihasaj` both started and triggered it, so fork pull requests get
+no run. The workflow has a read-only token, uses no secrets, does not keep checkout
+credentials, and never prints the environment or host details, because its logs are
+public. `scripts/tests/gate-ci-policy.test.mjs` enforces that, keeps every job off
+self-hosted runners, and runs as the job's first step.
 
 Validation therefore happens locally on every change:
 
@@ -42,12 +39,7 @@ npm run check
 npm test
 ```
 
-`npm test` runs the compiled suite, then the Claude Desktop, docs-site and
-portable script tests (`npm run test:scripts`: CI policy guards, release
-cleanup, archive and disk-space helpers, and the provider maintenance tests).
-The macOS app's own script tests stay in `npm run app:test`.
-
-The compiled suite runs under a private temporary folder and a private home
+`npm test` runs the suite under a private temporary folder and a private home
 folder (`HOME` is `<folder>/home` and `CODEX_HOME` is `<folder>/home/.codex`,
 overriding an inherited Codex home, so execution hosts keep nothing in
 `~/.local/state/gw-exec`), so the real ones are left as they were. At most eight
@@ -124,8 +116,7 @@ Two executable guards read the actual workflow and fail if anyone widens it:
 - `ruby scripts/test-ci-cost-policy.rb` parses the same YAML with the standard
   library and applies the same manual-only policy to every hosted job, native
   or not, including mutation coverage for ungated or under-gated jobs and
-  added automatic triggers. Where a production-release validator exists, it
-  also exercises the validator's tag identity checks.
+  added automatic triggers. See [cost rules](#cost-rules).
 
 Run both locally before touching CI; neither requires a hosted run.
 
@@ -147,3 +138,7 @@ lanes do not run either.
   diagnostic run is never a substitute for release verification.
 - An explicit production build still incurs normal GitHub charges; the guards
   are not a zero-dollar account cap.
+- The [gate workflow](#gate-workflow) is exempt. It runs on a standard
+  `ubuntu-24.04-arm` runner, which GitHub does not bill for public repositories,
+  and `scripts/test-ci-cost-policy.rb` checks that every job in it stays on that
+  runner, because a larger runner or a Mac would be billed.
