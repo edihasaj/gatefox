@@ -114,6 +114,20 @@ def deep_copy(object)
   Marshal.load(Marshal.dump(object))
 end
 
+# Standard GitHub-hosted runners are free for this public repository, so the
+# owner-only full gate is exempt from the paid-minutes rules. It must stay on a
+# standard Linux runner: a larger runner or a Mac would be billed.
+FREE_PUBLIC_WORKFLOWS = { "gate.yml" => "ubuntu-24.04-arm" }.freeze
+
+def free_public_workflow?(path, document)
+  runner = FREE_PUBLIC_WORKFLOWS[File.basename(path)]
+  return false unless runner
+  jobs = document.is_a?(Hash) ? document["jobs"] : nil
+  raise "#{File.basename(path)} has no jobs" unless jobs.is_a?(Hash) && !jobs.empty?
+  jobs.each { |name, job| raise "#{File.basename(path)}/#{name} must run on #{runner}" unless job["runs-on"] == runner }
+  true
+end
+
 def assert_rejects(label)
   yield
   raise "mutation escaped the cost policy: #{label}"
@@ -126,6 +140,7 @@ native_total = 0
 Dir.glob(File.join(ROOT, ".github/workflows/*.{yml,yaml}")).each do |path|
   document = YAML.safe_load(File.read(path), aliases: true)
   next unless document.is_a?(Hash)
+  next if free_public_workflow?(path, document)
   hosted, native = check_workflow(document, File.basename(path))
   hosted_total += hosted
   native_total += native
@@ -173,6 +188,7 @@ end
 Dir.glob(File.join(ROOT, ".github/workflows/*.{yml,yaml}")).each do |path|
   document = YAML.safe_load(File.read(path), aliases: true)
   next unless document.is_a?(Hash) && document["jobs"].is_a?(Hash)
+  next if free_public_workflow?(path, document)
   linux = document["jobs"].reject { |_, job| [job["runs-on"], job.dig("strategy", "matrix")].join(" ").match?(/macos|xcode/i) }
   next if linux.empty?
   stripped = deep_copy(document)

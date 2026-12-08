@@ -42,6 +42,14 @@ here must never be used to enable or dispatch it. Release/package workflows
 remain disabled after this change. Explicit production builds still incur
 normal GitHub charges; this is not a zero-dollar account cap.
 
+## Free public gate
+
+`gate.yml` is exempt from these rules. It runs the full gate on the owner's
+pushes on a standard `ubuntu-24.04-arm` runner, which GitHub does not bill for
+public repositories. `scripts/test-ci-cost-policy.rb` checks that every job in
+it stays on that runner, because a larger runner or a Mac would be billed. See
+[CI](ci.md#gate-workflow).
+
 ## Local verification
 
 Run `node --test scripts/tests/ci-native-policy.test.mjs` and
