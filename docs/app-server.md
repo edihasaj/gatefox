@@ -201,3 +201,11 @@ through the instance. Members marked `@internal` are shared with these modules; 
 | `app-server-backends-reattach.ts` | re-attaching a chat and recovering a turn |
 | `app-server-backends-chats.ts` | chat classification and ownership checks |
 | `app-server-backends-route.ts` | `route`, the per-request engine choice |
+
+`AppServerRouter` (`src/app-server-router.ts`) follows the same pattern:
+
+| Module | Holds |
+| --- | --- |
+| `app-server-router-types.ts` | `ObjectValue` and `ThreadRoute` |
+| `app-server-router-config.ts` | reading, planning and committing desktop preferences and config writes |
+| `app-server-router-requests.ts` | routed requests, model and preference requests, native child resume and fork rules |
