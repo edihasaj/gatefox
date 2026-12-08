@@ -1,7 +1,7 @@
 import { AcpError } from "./acp-connection.js";
 import { ProviderError } from "./provider.js";
 import { grokLiveArgs, grokPermission, grokProfile } from "./grok-acp.js";
-import { acpLiveFailure, type AcpDriver, type AcpSessionLimits, type AcpTestHooks } from "./acp-live-session.js";
+import { type AcpDriver, type AcpSessionLimits, type AcpTestHooks } from "./acp-live-session.js";
 import { grokFailure } from "./grok-stream.js";
 
 /**
@@ -27,9 +27,6 @@ export function grokAcpFailure(error: unknown): ProviderError {
   }
   return new ProviderError("cli_failed", "Grok CLI failed", 502);
 }
-
-/** A failure after the prompt was sent is final for Grok too: see acpLiveFailure. */
-export function grokLiveFailure(error: unknown): unknown { return acpLiveFailure("Grok", error); }
 
 /** What the shared session needs to drive the Grok Build CLI. */
 export const grokDriver: AcpDriver = {

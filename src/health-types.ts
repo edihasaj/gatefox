@@ -27,17 +27,12 @@ export const staleLagMs = 48 * 60 * 60_000;
 /** A service still running an older installed release after an hour needs attention, even for a patch update. */
 export const staleServiceLagMs = 60 * 60_000;
 
-/** Where this Mac keeps its own gateway state, and the port its inference serves. */
-export interface HealthTargets { stateDirectory: string; port: number; clientOnly: boolean }
-
 /** The pair that identifies which app build this Mac runs. Both are version strings. */
 export interface AppVersions { bundle: string | null; engine: string | null }
 /** The same pair, plus where it came from. `path` and `enginePath` never reach a report. */
 export interface AppInfo extends AppVersions { state: "found" | "absent"; path: string; enginePath: string }
 
 export interface ServiceComponentRow { kind: string; state: string }
-/** What the unified service last published, reduced to kinds, states and a host answer. */
-export interface ServiceSnapshot { installed: boolean; components: ServiceComponentRow[]; executionHost?: string }
 
 /**
  * The loopback inference answer: whether anything served, and with which release.

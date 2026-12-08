@@ -338,8 +338,6 @@ async function applyProfile(options: ClaudeDesktopDirectApplyOptions & Partial<P
   return { desktopProfilePath: selected.profilePath, ...(adapterConfigPath === undefined ? {} : { adapterConfigPath }), backupDirectory };
 }
 
-export const readClaudeDesktopProfile = readSelectedClaudeDesktopProfile;
-
 /** Returns the fixed Claude Desktop-owned locations beneath an explicit home. */
 export function claudeDesktopPaths(home: string): ClaudeDesktopPaths {
   if (!isAbsolute(home)) fail("Claude Desktop home must be absolute");

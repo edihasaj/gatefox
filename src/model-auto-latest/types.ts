@@ -4,7 +4,6 @@ import type { ProviderConfig } from "../config.js";
 
 /** The only model families auto-latest recognizes. A family is never matched by prefix or guess. */
 export const autoLatestFamilies = ["gpt-astra", "gpt-sol", "gpt-terra", "gpt-luna", "gpt-daybreak-blue", "claude-fable", "claude-opus", "claude-sonnet", "claude-haiku"] as const;
-export type AutoLatestFamily = (typeof autoLatestFamilies)[number];
 
 export const autoLatestIntervalMinutes = 5;
 export const maximumScopeEntries = 256;

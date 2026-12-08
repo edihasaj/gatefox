@@ -10,7 +10,6 @@ import { healthWindowMs } from "./health-types.js";
  * yesterday's, named by their UTC date.
  */
 export const watchedFields = ["at", "event", "component", "kind", "method", "code", "site", "errorClass", "rejection", "direction", "count", "mode"] as const;
-export type WatchedField = (typeof watchedFields)[number];
 /** One accepted line: only the watched fields survive, and `at` becomes an instant. */
 export interface HealthEvent {
   event: string; at: number;

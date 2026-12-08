@@ -1,4 +1,4 @@
-import type { GatewayConfig, ProviderConfig } from "../config.js";
+import type { ProviderConfig } from "../config.js";
 import { isCodexUsage, type ObservedProviderUsage } from "../provider-usage.js";
 import type { ProviderOutcome } from "./outcomes.js";
 import type { HealthFact } from "./probe.js";
@@ -99,5 +99,3 @@ export function providerRow(facts: ProviderFacts, now: number): Record<string, u
       ...(outcome.lastFailure.retryAt !== undefined ? { retryAt: iso(outcome.lastFailure.retryAt) } : {}) } } : {}),
   };
 }
-
-export const configuredSpendwatch = (config: GatewayConfig) => config.availability?.spendwatch;

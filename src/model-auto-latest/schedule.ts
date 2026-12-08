@@ -11,13 +11,11 @@ import { ensureJobTmp, jobTmpDirectory, plainPath } from "./schedule-safety.js";
 /** Model checks belong to the existing app-owned service. This module only retires the legacy 0.8.7 job. */
 const exec = promisify(execFile);
 export const autoLatestLabelPrefix = "com.edihasaj.harness-gateway.models-";
-export const autoLatestIntervalSeconds = 300;
 /** Compatibility version for manual probes and legacy clients. */
 export const autoLatestProtocol = 1;
 const marker = "<!-- Managed by harness-gateway auto-latest -->";
 const launchctlTimeoutMs = 8000;
 const probeTimeoutMs = 20000;
-export const statusTimeoutMs = 3000;
 
 /** Every reason this module reports is one of these fixed words; none carries an error message, a path or a value. */
 export type AutoLatestScheduleReason = "unsupported" | "config_unavailable" | "launcher_unavailable" | "command_unavailable"

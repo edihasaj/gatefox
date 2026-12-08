@@ -1,7 +1,6 @@
-import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
+import { constants } from "node:fs";
 import { lstat, mkdir, open, realpath } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
-import { gatefoxLauncherName, launcherMarker, launcherName, legacyLauncherName } from "../command.js";
 
 /** Thrown for a path the job must not trust. Callers turn it into the fixed `unsafe_path` reason. */
 export class UnsafePath extends Error {
@@ -71,13 +70,6 @@ async function tightenOwned(path: string, uid: number): Promise<void> {
   } finally { await handle.close().catch(() => undefined); }
 }
 
-/** A folder only this user may read or change: the owner must be this user, and looser bits are tightened, never trusted. */
-export async function ownedPrivateFolder(path: string, uid: number): Promise<string> {
-  const real = await ensurePrivateDirectory(path, uid);
-  await tightenOwned(real, uid);
-  return real;
-}
-
 /**
  * The job's TMPDIR: `<tmp root>/harness-gateway-model-refresh-<uid>`. /tmp is cleared at boot, so the job itself recreates this folder
  * on every run. It must be a real directory this user owns with no group or other access, never a link someone else planted.
@@ -94,28 +86,3 @@ export async function ensureJobTmp(directory: string, uid: number): Promise<void
   await tightenOwned(directory, uid);
 }
 
-/**
- * The launcher a job may run: a regular file (never a link), owned by this user, not writable by anyone else, executable,
- * starting with a shell header and carrying the installer's marker line, in a directory chain only this user controls.
- * `harness-gateway` is preferred because macOS names the background item after it; `gateway` is the same launcher.
- */
-export async function verifiedLauncher(home: string, uid: number): Promise<string | undefined> {
-  const directory = join(home, ".local", "bin");
-  try { await privateDirectory(directory, uid); } catch { return undefined; }
-  for (const name of [gatefoxLauncherName, launcherName, legacyLauncherName]) {
-    const path = join(directory, name);
-    if (launcherLooksManaged(path, uid)) return path;
-  }
-  return undefined;
-}
-function launcherLooksManaged(path: string, uid: number): boolean {
-  let fd: number | undefined;
-  try {
-    fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
-    const info = fstatSync(fd);
-    if (!info.isFile() || info.uid !== uid || (info.mode & 0o022) !== 0 || (info.mode & 0o100) === 0) return false;
-    const buffer = Buffer.alloc(4096); const length = readSync(fd, buffer, 0, buffer.length, 0);
-    const lines = buffer.subarray(0, length).toString("utf8").split("\n");
-    return lines[0] === "#!/bin/sh" && lines.includes(launcherMarker);
-  } catch { return false; } finally { if (fd !== undefined) closeSync(fd); }
-}
