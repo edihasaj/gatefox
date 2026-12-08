@@ -1,6 +1,6 @@
 import { dirname, resolve } from "node:path";
 import type { GatewayConfig } from "./config.js";
-import { AppServerConnection, EngineUnavailableError, object, type Message } from "./app-server-connection.js";
+import { AppServerConnection, EngineUnavailableError, object, RequestTimeoutError, type Message } from "./app-server-connection.js";
 import { DesktopCatalog } from "./desktop-catalog.js";
 import { ExecutionHostClient, awaitHostNativeOwnership, nativeFallbackReason, privateEnginesHoldNativeHome, type NativeFallbackReason, type NativeLaunchRecord } from "./execution-host-client.js";
 import { handbackPending, nothingToJoin } from "./native-execution-host-storage.js";
@@ -89,9 +89,22 @@ export async function createAppServerBackends(Backends: typeof AppServerBackends
     await backend.native.ready; return backend;
   } catch (error) {
     await backend?.stop(); client?.close();
-    const failure = error instanceof EngineUnavailableError
-      ? new EngineUnavailableError(error.errno, error.message)
-      : new Error(error instanceof Error ? error.message : "Shared native executor connection failed");
-    throw Object.assign(failure, { code: -32001 });
+    throw sharedStartFailure(error);
   }
+}
+
+/**
+ * The failure a shared-executor start hands back to the adapter when it never opened. Clients keep the exact text and the
+ * `-32001` code they always saw. The two kinds an engine connection already reported keep their type, so the start's own
+ * filter (`operationalStartFailure` in shim-session) recognizes them and reports nothing: a restarting engine and a wedged
+ * engine were each recorded once by the connection, and re-wrapping them here made the start report the same fault again.
+ * Nothing in this mapping reports; it only keeps the type.
+ */
+export function sharedStartFailure(error: unknown): Error {
+  const failure = error instanceof EngineUnavailableError
+    ? new EngineUnavailableError(error.errno, error.message)
+    : error instanceof RequestTimeoutError
+      ? new RequestTimeoutError()
+      : new Error(error instanceof Error ? error.message : "Shared native executor connection failed");
+  return Object.assign(failure, { code: -32001 });
 }
