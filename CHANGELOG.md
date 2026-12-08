@@ -2,32 +2,107 @@
 
 ## Unreleased
 - Adapter start no longer reports an engine request timeout that its connection already reported. The shared-executor start re-wrapped every failure into a plain `Error` with code `-32001`, which dropped the type the start's filter uses, so a host or engine that stopped answering reached GlitchTip twice: once as `engine_timeout` from the connection and again as `adapter_start`. It keeps the type now, with the same text and code for clients. See `docs/engine-exits.md`.
+- Updates no longer pile up old rollback copies of the app. Every update left a
+  hidden `.Harness-Gateway-Update-<uuid>.app` of about 700 MB beside GateFox and
+  never removed it; one Mac had 57 of them (38 GB). After each update the old ones
+  are now pruned, keeping the current rollback copy, one spare and any copy still
+  in use.
+- GateFox is the canonical command in help, setup examples, managed launcher
+  migrations and app runtime messages. Historical launchers remain supported.
+- `gatefox migrate` previews reversible canonical path aliases for existing
+  installations. Explicit application requires stopped clients and services,
+  records ownership for rollback, and preserves the original storage, executor
+  identity, preferences, saved chats and macOS security identities.
+
+## 2.5.6 — 2026-12-06
+
+- Restore the native relay and shared native host after ChatGPT updates to
+  engine `0.174.0-alpha.17`. This release also admits the verified
+  `0.173.0-alpha.4.1` engine. Gateway chats keep their existing SDK pin.
+
+## 2.5.5 — 2026-12-06
+
+- Shared native startup keeps the original unavailable-engine error when the
+  engine drops its socket before the adapter connects. A send that hits a
+  known disconnect now records the socket error code. Both paths keep their
+  existing client errors, and unexpected transport failures still reach
+  GlitchTip. This covers the startup and send reports in issues 679 and 683.
+
+## 2.5.4 — 2026-12-05
+
 - Three more adapter conditions that were reported as exceptions are now recorded instead, and one of them no longer breaks anything. (1) A chat-list connection whose opening was abandoned at its deadline left the start request it had already sent to reject with nobody watching it, and the adapter ended on an unhandled rejection (HARNESS-GATEWAY-4, 206 events since 13 October, the crash named `SocketAppServerConnection.stop`); a bounded operation is now always observed. (2) A local engine that never accepted the connection or never answered its upgrade reported `Codex app-server socket connection timed out` once per connection (HARNESS-GATEWAY-19 and -1A, seen on a loaded Mac); before the handshake completes there is no transport to misbehave, so it is recorded as `engine_socket_unavailable` with `errno: ETIMEDOUT` like a missing socket, with the same text and rejection for clients. (3) A desktop client that stopped reading backed the engine notification queue past 256 and the shared engine connection was failed for it, ending every chat on that engine (HARNESS-GATEWAY-1B); the backlog is now recorded as `engine_message_backlog` and the connection stays up, and because the count no longer ends the connection each queued notification is charged its own bytes plus an allowance for the object and promises it holds, so the 16 MiB queue limit still stops a reader that never returns at about 4000 small notifications instead of letting the adapter's memory grow without bound. Socket errors after the handshake, invalid frames and JSON, and genuine handler failures are still reported. See `docs/engine-exits.md`.
 - New gateway chats no longer start in Fast mode on their own. OpenAI's model list marks some models Fast by default for some accounts (on `codex-tertiary`, Terra 6.1 and Astra 6.2), and GateFox copied that default into its catalog and applied it to every new chat on those rows, so a Terra chat on macbook-work ran its first request Fast on 5 December without being asked. Fast stays available in the picker; it is used only when chosen for the chat or saved as your default. See `docs/speed-controls.md`. Thanks to Edi for noticing it.
+- `gateway doctor` no longer calls a Claude subscription signed out when you run it over SSH, and the rollout canary no longer blames a healthy host. The macOS login Keychain is locked in an SSH session, so `claude auth status` reported no login even though the account's Keychain entry was there for the service in the desktop session to read; the doctor now looks for that entry by attribute, without reading the secret, and reports the login present. The canary's 30-second deadline had to cover three runtime verifications that each take 9-11 seconds on a busy Mac, so a healthy host was reported `child_timeout`; it now has one 120-second deadline and `gateway rollout` waits 30 seconds longer than that for the reply. See `docs/rollout.md`.
+
+## 2.5.3 — 2026-12-04
+
 - `gateway health` no longer fails a busy server that works. The compatibility smoke waited a fixed 15 seconds for each step, and the inference probe 2 seconds; macbook-server runs CI at a load of 100+ on 12 cores, where the executor host took 23 seconds to start, so the smoke failed (`serve`, `stdio-host`) and the probe reported `inference not serving` while real requests completed. Both now scale with the load per core, between 1x and 8x, and the smoke records the factor as `patience`. With it the smoke passed on macbook-server at load 100 in 314 seconds, inside the watchdog's 10-minute cap. See `docs/health.md#the-compatibility-smoke`.
+
+## 2.5.2 — 2026-12-04
+
 - `gateway tunnel install` works on a Mac whose GateFox runs as the one unified service. The tunnel joins that service's plan and the running service starts it within 15 seconds, without a restart or a separate Login Item. Until now the command refused after consolidation, so the MacBooks could not reach Mission Runtime's shared MCP endpoint on the Studio. An older running service is refused before its plan changes, because a changed plan would hold back its live upgrades. See `docs/services-consolidation.md` and `docs/remote.md`. Thanks to Edi for asking for it.
 - MCP servers that read their key from an environment variable (`bearer_token_env_var`, `env_http_headers`) now get it in gateway chats. The service runs with launchd's minimal environment, so Zapfeed connected without `ZAPFEED_API_KEY`. Each engine receives only the variables its MCP servers name, from the service or the user's login session. See `docs/mcp-credentials.md`.
+
+## 2.5.1 — 2026-12-04
+
 - Gemini accounts on the Antigravity CLI can be signed in from the Mac you are using: `gatefox login gemini --host SERVER` opens the Google link here, asks for the code the page shows in this terminal, and sends it to the server's waiting sign-in over the same SSH connection. Until now the code had to be typed on the server. With `--account-email`, another Google account is refused and the previous login is kept. The account watch also keeps idle Antigravity logins alive: a token file untouched for three days gets `agy models`, which renews the Google token without spending model quota, and "Please sign in" from it flags the account. See `docs/account-watch.md`. Thanks to Edi for asking for it.
+
+## 2.5.0 — 2026-12-04
+
 - An engine connection that stops answering no longer sends one GlitchTip exception for every request waiting on it (HARNESS-GATEWAY-6 and -18, 146 events since 13 October). Every request on such a connection expires after the same 120 seconds, so a sidebar of 66 chats produced 44 exceptions in one second from one adapter on 1 December. The request still fails with the same text, and the connection now reports its first timeout once as `engine_timeout` and records each one as `engine_request_timeout`; an adapter start that fails the same way is not reported a second time. Socket connect timeouts (HARNESS-GATEWAY-19 and -1A) stay reported, and "socket is not open" (HARNESS-GATEWAY-17) was already fixed in 2.3.9. See `docs/engine-exits.md`.
+
+## 2.4.9 — 2026-12-04
+
 - The account watch now checks a Gemini account that signs in through the Antigravity CLI (`geminiCli: "antigravity"`) by Antigravity's own token file. 2.4.7 looked for the Gemini CLI's credential file instead, so a signed-in Antigravity account was reported as `account gemini needs sign-in` and failed the watchdog. See `docs/account-watch.md`.
-- The release packager now refuses an archive that leaves out any compiled module outside `dist/tests`. The 2.4.6 build left out `dist/account-watch/` because `package.json` `files` lists each `dist` folder by name, and the service imports that folder at startup. It was caught before publishing, and `dist/account-watch` is now listed.
+
+## 2.4.8 — 2026-12-04
+
 - A forced restart no longer leaves the new service unable to run chats, and a release move can no longer wait forever. On 4 December macbook-server stayed on an older release for a day while every new chat failed with "Execution operation failed (`sdk_invalid`)", because one chat status its engine could no longer read held the quiet host move indefinitely. Then `gateway service restart --interrupt` left an engine of the old host running, and the new host refused to start until it was stopped by hand. Now an engine or chat status that stays unreadable for 30 minutes no longer holds the move while no readable turn runs (`execution_host_unreadable_released`), and `--interrupt` stops the old service's engines that outlive it and reports them as `stoppedEngines`. The service also publishes its status every 5 seconds while it starts, so `gateway service status` no longer looks frozen during a slow start. See `docs/services-consolidation.md` and `docs/services-releases.md`. Thanks to Edi for reporting it.
-- `"unattended": true` in `gateway.json` marks a headless server such as Studio or macbook-server. Its account alerts go only through the watchdog push to Discord, never to a notification on a screen nobody watches, and `gateway health` warns when such a Mac has no `alert-push-url`. The setting is per machine and `setup --from-host` does not copy it. See `docs/account-watch.md#unattended-servers`.
-- Accounts on unattended servers can be signed in from the Mac you are using: `gatefox login ID --host SERVER`. The server runs the account's own browser sign-in, this Mac forwards its loopback callback port over SSH and opens the link, and approving it in your browser finishes the sign-in on the server. Nothing is pasted and no token leaves the server. Without `--account-email` only the account signed in there before is accepted; a browser holding another account gets that login signed out again. This replaces signing in through a pasted code, which twice saved the wrong account for `claude-primary` on macbook-server on 4 December. A lost sign-in is now also a failing watchdog finding (`account ID needs sign-in`), so the existing alert push reports it on Discord instead of only on the server's own screen. See `docs/account-watch.md`. Thanks to Edi for asking for it.
-- GateFox now keeps account sign-ins alive and says when one is lost. Every 30 minutes the service refreshes a GateFox-owned Codex login untouched for three days, gives a Claude account idle for three days one tiny Haiku turn so its CLI refreshes itself, and checks that Grok and Gemini are still signed in. It spends a single-use refresh token only after the Mac has been awake for a whole interval, and it never refreshes a login another app rotates too. A real request that fails with a definite "sign in again" flags the account at once. A flagged account gets a macOS notification from GateFox ("Claude 2 needs you to sign in again"), repeated at most once a day; clicking it opens Connections and starts that account's sign-in. Network failures and a locked Keychain never notify. Recorded as `account_watch`. See `docs/account-watch.md`. Thanks to Edi for asking for it.
+
+## 2.4.7 — 2026-12-04
+
+- 2.4.6 was tagged but never published: its archive left out `dist/account-watch/`, which the service imports at startup. The release packager now refuses an archive that leaves out any compiled module outside `dist/tests`, and `package.json` lists `dist/account-watch`. 2.4.7 carries everything below.
 - A Claude account signed in over SSH now works in the service. With the macOS login Keychain locked, the Claude CLI saves the new sign-in to `.credentials.json` in the account folder and leaves the old Keychain entry in place. The service runs in the desktop session, where the Keychain is readable, so its CLI kept using the stale entry and every request failed with "Claude subscription requires login", although `claude auth status` over SSH said signed in. On macbook-server this blocked `claude-secondary` after a fresh sign-in on 4 December. Before it starts the CLI for an account with its own `authDirectory`, the service now moves a fallback file that is newer than that account's Keychain entry into the entry, written the way the CLI writes it, and deletes the file. A locked Keychain leaves the file for the next attempt. `gatefox login claude-…` says when this happened. Recorded as `claude_keychain_adoption`. See `docs/cli.md`. Thanks to Edi for reporting it.
-- A Claude rate limit, usage limit or temporary outage that arrives after Claude has started answering no longer locks the chat for an hour as `session_dead`. GateFox treated it as a crashed Claude CLI, although the limit judges the account and the CLI is fine; eight chats on Studio and macbook-server were blocked this way in late November. The failed request still reports the limit and is not replayed, and the next message seeds a new live session from the client's history under the cache guard, as after a cut stream. Queued steering still fails finally. See `docs/claude-sessions.md`.
+- GateFox now keeps account sign-ins alive and says when one is lost. Every 30 minutes the service refreshes a GateFox-owned Codex login untouched for three days, gives a Claude account idle for three days one tiny Haiku turn so its CLI refreshes itself, and checks that Grok and Gemini are still signed in. It spends a single-use refresh token only after the Mac has been awake for a whole interval, and it never refreshes a login another app rotates too. A real request that fails with a definite "sign in again" flags the account at once. A flagged account gets a macOS notification from GateFox ("Claude 2 needs you to sign in again"), repeated at most once a day; clicking it opens Connections and starts that account's sign-in. Network failures and a locked Keychain never notify. Recorded as `account_watch`. See `docs/account-watch.md`. Thanks to Edi for asking for it.
+- Accounts on unattended servers can be signed in from the Mac you are using: `gatefox login ID --host SERVER`. The server runs the account's own browser sign-in, this Mac forwards its loopback callback port over SSH and opens the link, and approving it in your browser finishes the sign-in on the server. Nothing is pasted and no token leaves the server. Without `--account-email` only the account signed in there before is accepted; a browser holding another account gets that login signed out again. This replaces signing in through a pasted code, which twice saved the wrong account for `claude-primary` on macbook-server on 4 December. A lost sign-in is now also a failing watchdog finding (`account ID needs sign-in`), so the existing alert push reports it on Discord instead of only on the server's own screen. See `docs/account-watch.md`. Thanks to Edi for asking for it.
+- `"unattended": true` in `gateway.json` marks a headless server such as Studio or macbook-server. Its account alerts go only through the watchdog push to Discord, never to a notification on a screen nobody watches, and `gateway health` warns when such a Mac has no `alert-push-url`. The setting is per machine and `setup --from-host` does not copy it. See `docs/account-watch.md#unattended-servers`.
+
+## 2.4.5 — 2026-12-04
+
 - Three kinds of expected connection loss no longer reach GlitchTip as errors. (1) A Codex engine that is restarting: the socket connection replaced the socket error with a generic "Codex app-server socket failed", so a missing or refused socket was reported once by the connection and again by the adapter start, whose operational filter already skips `ENOENT` and `ECONNREFUSED` but never saw the code (HARNESS-GATEWAY-S, -P and -14, 143 events). It now fails requests with the same text and records `engine_socket_unavailable` with the `errno`. (2) A desktop client that left before an engine message reached it: "Unix client disconnected" and `write EPIPE` were reported as `engine_message` exceptions (HARNESS-GATEWAY-M and -N); they now only record `engine_message_failed`. (3) "Codex desktop connection is closing" from a request racing the adapter's own close now carries code -32001, like the other closing path, so the request report site skips it (HARNESS-GATEWAY-12). Other socket errors, invalid frames and connect timeouts are still reported. See `docs/engine-exits.md`.
+
+## 2.4.4 — 2026-12-03
+
+- A Claude rate limit, usage limit or temporary outage that arrives after Claude has started answering no longer locks the chat for an hour as `session_dead`. GateFox treated it as a crashed Claude CLI, although the limit judges the account and the CLI is fine; eight chats on Studio and macbook-server were blocked this way in late November. The failed request still reports the limit and is not replayed, and the next message seeds a new live session from the client's history under the cache guard, as after a cut stream. Queued steering still fails finally. See `docs/claude-sessions.md`.
 - DeepSeek, GLM and Grok API models no longer fail tool calls with `tool_identity_failure` (`unknown_wire_tool`) because they cannot copy an opaque tool name. OpenRouter and Grok Responses wires named every tool `or_`/`grok_` plus a 43-character hash; Claude-style clients on DeepSeek answered with the familiar name (`Bash`) instead in 7.9% of requests (150 failures on Studio). Ordinary tools now travel under their own names and namespaced tools as `n<length>_<namespace>_<name>`; unsafe, reserved or long names keep the stable hash. See `docs/api-providers.md`.
 - Failure telemetry now says why. A live CLI conversation that cannot continue records `session_continuity_unavailable` with its fixed reason (`capacity`, `session_dead`, `initialize_timeout`…) instead of an unexplained `invalid_request`, and an `incomplete` Chat Completions stream records which of fifteen stream defects ended it (event `chat.stream`). 428 Qwen failures between 26 and 30 November could not be diagnosed for lack of this. See `docs/diagnostics-guide-provider-failures.md`.
+- Claude models no longer stop a turn with "Claude returned an undeclared tool call (unknown_tool)" when they spell a declared tool by its caller alias, such as `exec_command` or `functions.exec_command` instead of the registered `mcp__gateway__exec_command`. Telemetry showed every such `declared_caller_alias` rejection on a live session failing the request, while every invented `mcp__gateway__…` name was already corrected. A live session now corrects the alias the same way: the Claude CLI answers the call with its own tool error, the call never reaches the client, and the model picks the registered name in the same turn. Only exact, lowercase-initial aliases of a declared tool qualify; Claude CLI built-in spellings such as `Bash` or `Read`, foreign names and undeclared names still end the session before the CLI could run them. See `docs/responses-guide-tools.md`.
+
+## 2.4.3 — 2026-12-02
+
 - Side chats open again from native GPT chats. ChatGPT 26.1120 builds a side chat from the configuration it read through the adapter, and that read carries the gateway default model, so the side chat named `claude-primary/claude-opus-5-5` in `config.model` and the adapter refused it with "cannot change a loaded chat between native and gateway providers". A fork whose only model is such a copied default of the other kind now loses that one key: a native parent's side chat runs the configured native default, as without the gateway, and a gateway parent's side chat keeps the parent's model. A typed or collaboration-mode model of the other kind is still refused. Recorded as `fork_default_model_dropped`. See `docs/app-server-forks.md`. Thanks to Edi for reporting it.
 - A Claude CLI that misses its 60-second start now says where it stalled. Before the `initialize_timeout` fallback, the gateway records `claude_start_stalled` with the stage reached (`no_output`, `output_before_tool_server` or `tool_server_connected`), its timings, the Mac's load and fixed stderr labels such as `lock` or `network`, never stderr text. These timeouts came after a laptop disconnected from Studio and could not be reproduced by hand. See `docs/claude-sessions.md`.
-- Claude models no longer stop a turn with "Claude returned an undeclared tool call (unknown_tool)" when they spell a declared tool by its caller alias, such as `exec_command` or `functions.exec_command` instead of the registered `mcp__gateway__exec_command`. Telemetry showed every such `declared_caller_alias` rejection on a live session failing the request, while every invented `mcp__gateway__…` name was already corrected. A live session now corrects the alias the same way: the Claude CLI answers the call with its own tool error, the call never reaches the client, and the model picks the registered name in the same turn. Only exact, lowercase-initial aliases of a declared tool qualify; Claude CLI built-in spellings such as `Bash` or `Read`, foreign names and undeclared names still end the session before the CLI could run them. See `docs/responses-guide-tools.md`.
+
+## 2.4.2 — 2026-12-01
+
 - A stuck app update is now visible. An install killed partway left `.gateway-installation-lock` behind, and every later update then failed silently: the service's tick answered `idle` and `status` answered `unsafe_installation`. On Studio that lasted from 21:43 to 01:25. A held installation now answers `busy`, the service records `app_update_pending_failed` with a fixed reason, and `gateway health` warns when the lock is more than an hour old and says how to remove it. The lock itself is still never broken automatically, because an installer may hold it without an owner record. The `pgrep` check for an open GateFox now has 30 seconds instead of 2; at load 80 it took up to 2.5 seconds, so about half the ticks failed. See `docs/macos-updates.md`.
+
+## 2.4.1 — 2026-12-01
+
 - Host-side fixes now reach a Mac without reopening ChatGPT. The service held the execution host on its old code for as long as any app or SSH listener stayed connected, a rule from before 1.6.2, when a host restart still ended the app's session; on Studio and the Work MacBook the host ran six-day-old code. Every app of 1.6.2 or later rejoins a restarted host as the same session, so the quiet host move now waits only for an attached app older than that, or one whose release cannot be read from the release marker it holds open. The rule is part of the service controller, which updates in place, so it takes effect at the next install without a restart. Each live controller update now also removes stale `<file>.<hex>.tmp` leftovers, which until now only a service start did. See `docs/services-releases.md`.
+
+## 2.4.0 — 2026-11-30
+
 - A Mac whose shared host came back after an outage no longer keeps every chat on private native engines for days. While any private engine held the native home, each new app or SSH session joined it, so the host refused native ownership indefinitely (`native_acquire` with `refused_owner`, seen on one Mac since 24 November). Now, once every private engine has been idle for a minute, they stop together and each session moves to the host's engine in place, with its chats resumed and no session ended or restarted. A busy session vetoes the move, a move that does not finish starts a private engine again, and new sessions wait briefly for the host meanwhile. Recorded as `native_handback`. See `docs/native-handback.md`.
+
+## 2.3.9 — 2026-11-30
+
+- A shared engine dropping its socket no longer sends one GlitchTip exception for every request that was in flight (HARNESS-GATEWAY-V, -17, -14, -9 and -10). Those requests now fail with the same text as before and are recorded once as engine exit telemetry, as they already were for a child-process engine, and a genuine socket fault such as an invalid frame or an overflowing send queue is reported once per connection as `engine_socket`. Request timeouts are still reported.
 - The in-app updater no longer reports a correctly signed app as "not signed" when the Mac is busy. Whole-bundle `codesign --verify --deep` and the Gatekeeper `spctl --assess` were stopped after 30 seconds, and on a Mac at load 77-90 a good signature took 45.6 seconds, so `status` and the 2.3.7 rollout failed with `unsafe_installation`. Those two checks now get 5 minutes and archive extraction 15 minutes, matching the release scripts, while single-binary checks keep 30 seconds and no signature, team, identifier or Gatekeeper check is relaxed. A check stopped by its limit is now answered with the existing `busy` code instead of `unsafe_installation`. See `docs/macos-updates.md`.
 - A native relay that accepts a connected-machine control request and never answers, such as the desktop's `remoteControl/client/list` device poll, no longer leaves every later poll waiting another 45 seconds and sending its own GlitchTip exception. After the first timeout the adapter closes that relay connection, fails the requests waiting on it, and reconnects after one second; GlitchTip receives one `NativeControlTimeoutError` per wedged connection, and `rpc_error` records the new rejection `relay_timeout`. The desktop still sees the same `Native connected-machine control timed out` error. See `docs/diagnostics-guide-runtime-events.md`.
+
+## 2.3.8 — 2026-11-30
+
 - Chats load in seconds again when ChatGPT reconnects. The app asks about every chat in its sidebar at once, and each
   unloaded gateway chat needed a host lookup. Past 64 waiting lookups the shared execution host closed the adapter's
   whole control connection, so its generation leases went too and every waiting lookup failed with "Codex app-server
@@ -36,27 +111,56 @@
   which the host now replies instead of closing the connection. A chat read cut by a closed engine or host connection
   is asked once more and re-attaches (`engine_read_retried`). See `docs/app-server-guide-chat-lifecycle.md`.
 - `gateway rollout` no longer stays pending because of gateway processes started with another configuration, such as
-  test servers left running under `/tmp`. They are reported as `versions.foreign` and left out of every count. On one
-  Mac, three orphaned test servers had kept the rollout pending for six days.
+  test servers left running under `/tmp`. They are reported as `versions.foreign` and left out of every count.
 - The service start removes leftover `<file>.<hex>.tmp` files more than an hour old from the state folder. A process
   killed in the middle of an atomic write left one behind, and they had gathered over weeks.
-- The macOS app release no longer fails with "ditto failed" when zipping the app takes longer than 30 seconds on a loaded Mac. App ZIPs are now written at the fast deflate level, archive creation and extraction get their own 15 minute limit, whole-bundle `codesign` passes get 5 minutes while short checks keep 30 seconds, and the release script's build and signing steps get 45 and 90 minutes, so operators no longer need a `ditto` shim on `PATH`. See `docs/RELEASING.md`.
-- A shared engine dropping its socket no longer sends one GlitchTip exception for every request that was in flight (HARNESS-GATEWAY-V, -17, -14, -9 and -10). Those requests now fail with the same text as before and are recorded once as engine exit telemetry, as they already were for a child-process engine, and a genuine socket fault such as an invalid frame or an overflowing send queue is reported once per connection as `engine_socket`. Request timeouts are still reported.
+- The macOS app release no longer fails with "ditto failed" when zipping the app takes longer than 30 seconds on a
+  loaded Mac. App ZIPs are written at deflate level 1 with longer per-command limits.
+
+## 2.3.7 — 2026-11-30
+
 - A desktop status poll while the registered relay has no listener stays visible in local diagnostics without sending a GlitchTip exception. Thanks to Edi for reporting the repeated alerts.
+
+## 2.3.6 — 2026-11-29
+
+- The desktop adapter sends device list and revoke requests in the format accepted
+  by the installed native relay.
+- ChatGPT login recovery recognizes an app-server launched through an Electron
+  utility process, including when the engine starts just after the login preset.
+
+## 2.3.5 — 2026-11-29
+
 - Gemini through Antigravity no longer shows macOS's "A keychain cannot be found to store 'antigravity'" dialog. `agy`
   tried to save every refreshed sign-in to a keychain that its disposable home does not have; each Antigravity home now
   gets a read-only stub keychain of its own, so the save fails at once and the token is kept in its file as before. The
   user's own keychains are never touched. See `docs/gemini-sessions.md`.
+
+## 2.3.4 — 2026-11-28
+
+- Treat a caller cancelling shared-executor discovery during adapter startup as an expected stop.
+- Report a direct app-server exit once while preserving the failure returned to pending requests.
+
+## 2.3.3 — 2026-11-28
+
 - Gemini chat replay works on a Mac that updated without a restart. The running gateway kept the Gemini session
   registry of the release before, including that release's ended-session store, which lacks the `reopen` that replay
   calls; every Gemini chat was then refused as `ended_store_unavailable`. A store from an earlier release is now replaced.
+
+## 2.3.2 — 2026-11-27
+
+2.3.1 was tagged but never published; its changes ship here.
+
 - A Gemini chat no longer stops working after 30 minutes idle, after a gateway restart, or when a chat that began on
   another model switches to Gemini. By default (`geminiSessions.resume: "replay"`) GateFox starts a new Gemini session
   that receives the whole chat once, instead of refusing with an error the app showed as "overloaded". That turn is as
   slow as a first turn. `resume: "refuse"` keeps the old behaviour, now with a message that says to start a new chat.
   Each new Gemini session records `startMs`, how long Antigravity took to start. See `docs/gemini-sessions.md`.
 - A picker row no longer repeats its account: when the model name already starts with the account label, the row shows
-  the model alone ("Gemini 4 Neon", not "Gemini · Gemini 4 Neon").
+  the model alone ("Gemini 4 Neon", not "Gemini · Gemini 4 Neon"; "Qwen 3.8 Flash Next", not "Qwen · Qwen 3.8 Flash
+  Next"). A raw model ID keeps its account ("Claude · claude-fable-5-1").
+
+## 2.3.0 — 2026-11-25
+
 - One local model can be served by several self-hosted machines without a separate router: a provider's `pool`
   names the machines, each of which is also its own picker row. GateFox keeps every conversation on the machine
   that holds its prompt cache, starts new ones where there is room, moves them away from a drained, unreachable
@@ -64,18 +168,21 @@
 - A provider on this Mac that resets a connection at the wrong moment can no longer end the whole gateway. Node
   24's `fetch` throws `setTypeOfService EINVAL` outside the request on macOS in that case; GateFox now ignores it
   as undici's own fix does, and the request fails with the real network error.
+
+## 2.2.9 — 2026-11-25
+
 - An account refused for ChatGPT subscription sharing no longer reports `available` as soon as Spendwatch reads
   its native quota. The sharing limit is separate, so managed routes kept starting workers on a refused account
   that showed quota left. Only a window that began after the refusal, a success or six hours clears it.
+
+## 2.2.8 — 2026-11-25
+
 - Gemini turns now carry the usage-ledger marker (`resp_gl_`/`msg_gl_`), like Claude and Copilot turns. Spend
   tools bill a gateway row only when it is marked, so Spendwatch skipped every Gemini turn and showed no Gemini
   spend. Turns recorded before this release stay unmarked and are not billed.
-- Managed worker routes can offer a model's full window. A route may advertise up to 1,048,576 tokens (never
-  more than its smallest candidate allows) and accept requests up to 16 MiB, and a configuration may hold 16
-  routes. Until now routes stopped at 262,144 tokens, 4 MiB and 8 routes, so a Sonnet, Opus, Sol or Terra
-  worker behind a route got less than half of its window. Existing routes and worker pins are unchanged.
-- A managed route can set `selectBy: "headroom"` to start each new worker on the eligible subscription account
-  with the most quota left, instead of the first one in its list. The choice is pinned for that worker.
+
+## 2.2.7 — 2026-11-24
+
 - Hovering a model in the ChatGPT or Codex app picker shows the provider's own description, such as
   "Fast, go-to model for coding and everyday work." for Codex models or "Fastest for quick answers" for
   Claude models. Gemini through Antigravity reports no descriptions, so its rows keep the route text.
@@ -88,6 +195,18 @@
   send `GET /models` with no body, and the check's fixture provider parsed every body as JSON, so the check
   crashed even though every phase it had reached passed. The fixture now answers anything other than a
   Responses `POST` with 404.
+
+## 2.2.6 — 2026-11-24
+
+- Managed worker routes can offer a model's full window. A route may advertise up to 1,048,576 tokens (never
+  more than its smallest candidate allows) and accept requests up to 16 MiB, and a configuration may hold 16
+  routes. Until now routes stopped at 262,144 tokens, 4 MiB and 8 routes, so a Sonnet, Opus, Sol or Terra
+  worker behind a route got less than half of its window. Existing routes and worker pins are unchanged.
+- A managed route can set `selectBy: "headroom"` to start each new worker on the eligible subscription account
+  with the most quota left, instead of the first one in its list. The choice is pinned for that worker.
+
+## 2.2.5 — 2026-11-23
+
 - A Claude chat no longer stops with `malformed_tool_call` when the computer sleeps or the network drops
   while Claude writes a tool call. GateFox drops the unfinished call and lets Claude Code resume the reply
   on the same session; calls that had finished are still forwarded. An unfinished call without any input yet
@@ -100,18 +219,25 @@
   it is final.
 - A final failure from a Claude session kept across an update stays final instead of becoming a retryable
   `provider_failed`.
+
+## 2.2.4 — 2026-11-23
+
+- Gemini 4 through Antigravity CLI can no longer run a tool of its own. In 2.2.3 `agy` ran web search and
+  subagents without asking GateFox, which could only end the chat afterwards. Each session's private home
+  now has a hook that denies every native `agy` tool before it starts, except reading the tool schemas the
+  CLI cached from GateFox. If the hook itself fails, `agy` refuses the call.
+
+## 2.2.3 — 2026-11-23
+
 - The Gemini provider can run through Antigravity CLI (`agy`) with `"geminiCli": "antigravity"`, which
   brings Gemini 4 Neon, Carbon, Argon and Hydrogen to a Google AI Pro or Ultra subscription. Google stopped
   serving the Gemini CLI for those plans on 18 June 2026. Each conversation keeps one live `agy acp`
-  process with a private, disposable home. The caller runs every tool: a hook in that home denies every
-  native `agy` tool before it starts, except reading the tool schemas the CLI cached from GateFox. Without
-  the hook, `agy` ran web search and subagents without asking. Sign in with `gateway login gemini` in a
-  terminal.
-- Gemini sign-in no longer ends with "127.0.0.1 refused to connect" in the browser. The
-  login helper stopped the Gemini CLI the moment its credential appeared, before the CLI
-  cached the Google account and redirected the browser to its success page. It now waits
-  for both (at most 15 seconds), so the account is installed with the credential and the
-  browser shows Google's success page.
+  process with a private, disposable home. The caller runs tools, and GateFox refuses the file and shell
+  actions `agy` asks for. Correction: web search and subagents ran without asking; 2.2.4 blocks them.
+  Sign in with `gateway login gemini` in a terminal.
+
+## 2.2.2 — 2026-11-23
+
 - A live Claude Desktop chat no longer fails with "Claude's live session was
   preserved" after Claude uses the `Edit` tool. Claude Code replays every `Edit`
   with `"replace_all": false` added, so GateFox now recognizes the CLI's own
@@ -120,28 +246,34 @@
   Claude Code sends a system-role token-budget note after every tool result, and
   GateFox delivered it to the live CLI as a new user turn. A waiting CLI now gets
   only the tool results; other system messages are still delivered.
+
+## 2.2.1 — 2026-11-23
+
+- Gemini sign-in no longer ends with "127.0.0.1 refused to connect" in the browser. The
+  login helper stopped the Gemini CLI the moment its credential appeared, before the CLI
+  cached the Google account and redirected the browser to its success page. It now waits
+  for both (at most 15 seconds), so the account is installed with the credential and the
+  browser shows Google's success page.
+
+## 2.2.0 — 2026-11-22
+
 - A live Claude chat no longer fails with `unavailable_gateway_tool` when Claude
   sends a parallel batch that mixes a declared tool with a private gateway name
   it invented. GateFox forwards the declared calls, withholds the invented one,
   and requires the CLI's own "No such tool available" error for it before the
   model continues. One-shot mode still refuses such a batch.
+
+## 2.1.9 — 2026-11-22
+
 - Claude Desktop can continue a live chat when it sends revised history with
   the full result batch for the same pending tool calls. GateFox rebuilds once
   under the existing cache budget and keeps the saved chat.
+
+## 2.1.8 — 2026-11-22
+
 - An expired Claude Code session gets one fresh CLI attempt on the same account
-  when the request has yet to produce model output, deliver tool results, or
-  queue steering. A successful refresh can continue the task in the same turn.
-- Updates no longer pile up old rollback copies of the app. Every update left a
-  hidden `.Harness-Gateway-Update-<uuid>.app` of about 700 MB beside GateFox and
-  never removed it; one Mac had 57 of them (38 GB). After each update the old ones
-  are now pruned, keeping the current rollback copy, one spare and any copy still
-  in use.
-- GateFox is the canonical command in help, setup examples, managed launcher
-  migrations and app runtime messages. Historical launchers remain supported.
-- `gatefox migrate` previews reversible canonical path aliases for existing
-  installations. Explicit application requires stopped clients and services,
-  records ownership for rollback, and preserves the original storage, executor
-  identity, preferences, saved chats and macOS security identities.
+  before model output, tool-result delivery, or queued steering. A successful
+  refresh lets the original request continue.
 
 ## 2.1.7 — 2026-11-21
 
@@ -578,7 +710,6 @@
   restart and paused as `failing`, so the phone could not reach that Mac. Its
   remote-control transport, state migrations and `auth.json` format are unchanged from
   the admitted 0.166.0-alpha.6. Native sharing on the host still waits for its own check.
-
 
 ## 1.7.6 — 2026-11-08
 
@@ -1239,9 +1370,7 @@
 
 - Claude replay now preserves public reasoning-summary identity instead of presenting summaries as ordinary assistant speech. The session ledger retains genuine string assistant messages, and adopted sessions safely reseed once. Saved chats and public history stay intact. Thanks to Edi Hasaj for reporting the replay failure.
 
-
 - Claude request rejections now stop retrying and preserve a safe, specific explanation when Claude refuses a chat under its private-reasoning protection policy. Caller history and model choices remain unchanged. Thanks to Edi Hasaj for reporting the failed chat.
-
 
 - Subscription accounts can designate a default for bare subagent model names. Account-qualified aliases keep their own routing, and automatic review uses the same designated Codex account. Adding a second account no longer makes these names ambiguous when a default is configured.
 
