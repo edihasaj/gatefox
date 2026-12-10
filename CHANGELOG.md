@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- The app's **Add connection** wizard lists DeepSeek as an API preset. It accepts
+  a DeepSeek API key and offers DeepSeek's Responses, Chat Completions and
+  Anthropic Messages formats with the vendor's base URLs, so a direct DeepSeek
+  connection no longer needs a JSON edit. See `docs/api-providers.md`.
 - Adapter start no longer reports an engine request timeout that its connection already reported. The shared-executor start re-wrapped every failure into a plain `Error` with code `-32001`, which dropped the type the start's filter uses, so a host or engine that stopped answering reached GlitchTip twice: once as `engine_timeout` from the connection and again as `adapter_start`. It keeps the type now, with the same text and code for clients. See `docs/engine-exits.md`.
 - Updates no longer pile up old rollback copies of the app. Every update left a
   hidden `.Harness-Gateway-Update-<uuid>.app` of about 700 MB beside GateFox and

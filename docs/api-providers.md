@@ -1,5 +1,5 @@
 ---
-summary: 'Grok/xAI, OpenCode Console and Go, OpenRouter, and custom API connections behind GateFox.'
+summary: 'Grok/xAI, DeepSeek, OpenCode Console and Go, OpenRouter, and custom API connections behind GateFox.'
 read_when:
   - Connecting Grok, OpenCode or another API model service
   - Changing named API presets, upstream protocols or conversation headers
@@ -14,14 +14,17 @@ normal tool execution, permissions and instructions:
 Codex / Claude / other client → GateFox → API model service
 ```
 
-Add connection offers named presets for Grok API, OpenCode Console, OpenCode Go
-and OpenRouter. Each connection has its own credential and model aliases. The
-existing Responses, Anthropic and OpenAI-compatible choices accept other
-compatible services through a custom URL.
+Add connection offers named presets for Grok API, DeepSeek, OpenCode Console,
+OpenCode Go and OpenRouter. Each connection has its own credential and model
+aliases. The existing Responses, Anthropic and OpenAI-compatible choices accept
+other compatible services through a custom URL.
 
 | Service | Gateway transport | Base URL |
 | --- | --- | --- |
 | Grok/xAI API | `responses-api` | `https://api.x.ai/v1` |
+| DeepSeek Responses | `responses-api` | `https://api.deepseek.com` |
+| DeepSeek Chat Completions | `chat-completions-api` | `https://api.deepseek.com` |
+| DeepSeek Anthropic | `anthropic-api` | `https://api.deepseek.com/anthropic` |
 | Anthropic API | `anthropic-api` | `https://api.anthropic.com/v1` |
 | OpenRouter | `chat-completions-api` | `https://openrouter.ai/api/v1` |
 | OpenCode Console Responses | `responses-api` | `https://opencode.ai/inference/openai/v1` |
@@ -210,6 +213,24 @@ retry.
 Checked 19 November 2026 against a live OpenRouter 402 for an unaffordable
 `max_output_tokens`.
 
+## DeepSeek
+
+DeepSeek connects with an API key from
+[platform.deepseek.com](https://platform.deepseek.com/api_keys). It is a direct
+API billed by DeepSeek, separate from DeepSeek models reached through OpenRouter
+or another reseller. The Add connection preset asks for the key and the API
+format. The Responses and Chat Completions choices discover models through the
+OpenAI-compatible `/models` endpoint; the Anthropic choice adds model IDs
+manually because gateway discovery is defined only for those two transports.
+
+DeepSeek serves the same models through all three gateway transports. Choose the
+format your client uses, and create another connection when clients need a
+different one.
+
+DeepSeek builds its prefix cache in the background, so a new worker's first few
+large requests can miss it. Set `"cacheMissLimit": 6` on that connection to let
+the worker warm up before the shared [cache-safety stop](cache-safety.md).
+
 ## Self-hosted session affinity
 
 A self-hosted Chat Completions router that hashes requests by session, such as
@@ -255,6 +276,11 @@ Checked on 19 October 2026:
 - [xAI reasoning](https://docs.x.ai/developers/model-capabilities/text/reasoning)
 - [OpenCode Console models and endpoints](https://opencode.ai/v2/docs/console/models)
 - [OpenCode Go endpoints and session requirements](https://opencode.ai/v2/docs/console/go)
+
+DeepSeek's three base URLs were checked on 10 December 2026 against the
+[DeepSeek API quick start](https://api-docs.deepseek.com/),
+[Responses API](https://api-docs.deepseek.com/guides/responses_api/) and
+[Messages API](https://api-docs.deepseek.com/api/create-message/).
 
 Mock transport tests cover every listed API shape, credential forwarding and
 session-header isolation. Native tests cover preset selection and protocol
