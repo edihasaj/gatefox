@@ -203,7 +203,7 @@ struct SetupWizardView: View {
                 }
                 .pickerStyle(.segmented)
                 .accessibilityIdentifier("wizard.api-format")
-                Text("Choose the API documented for each model. A mixed OpenCode catalog does not mean every model works through this format.")
+                Text(choice.apiFormatNote)
                     .font(GatewayTheme.body(12))
                     .foregroundStyle(GatewayTheme.charcoal.opacity(0.58))
             }

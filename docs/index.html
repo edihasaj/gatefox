@@ -112,7 +112,7 @@ gateway service install          # 3. keep it running in the background
 gateway desktop register         #    add the models to Codex
 gateway doctor                   #    check everything</code></pre>
       <p>Quit Codex normally once and reopen it. That's it: the new models appear after your native ones.</p>
-      <details><summary>Adding Copilot, an API key or a local model server</summary><p>Copilot uses its CLI's subscription login. API services (OpenRouter, xAI, OpenCode and compatible endpoints) and local servers such as vLLM use a key or a URL. The app's <strong>Add connection</strong> wizard covers each; on the command line see <a href="api-providers.html">API providers</a>.</p><pre><code>gateway login copilot
+      <details><summary>Adding Copilot, an API key or a local model server</summary><p>Copilot uses its CLI's subscription login. API services (OpenRouter, xAI, DeepSeek, OpenCode and compatible endpoints) and local servers such as vLLM use a key or a URL. The app's <strong>Add connection</strong> wizard covers each; on the command line see <a href="api-providers.html">API providers</a>.</p><pre><code>gateway login copilot
 gateway discover copilot --load
 gateway doctor</code></pre></details>
       <details><summary>Already using a development checkout?</summary><p>Import its gateway-owned registrations into the installed data directory. Native Codex authentication and settings are not copied.</p><pre><code>gateway setup --from-config /absolute/path/gateway.local.json</code></pre></details>

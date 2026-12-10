@@ -47,6 +47,7 @@ enum ProviderChoice: String, CaseIterable, Identifiable {
     case anthropicAPI = "anthropic-api"
     case localOpenAI = "chat-completions-api"
     case grokAPI = "grok-api"
+    case deepSeek = "deepseek"
     case openCodeConsole = "opencode-console"
     case openCodeGo = "opencode-go"
     case openRouter = "openrouter"
@@ -61,6 +62,7 @@ enum ProviderChoice: String, CaseIterable, Identifiable {
         case .anthropicAPI: "Anthropic API"
         case .localOpenAI: "Local OpenAI-compatible"
         case .grokAPI: "Grok API"
+        case .deepSeek: "DeepSeek"
         case .openCodeConsole: "OpenCode Console"
         case .openCodeGo: "OpenCode Go"
         case .openRouter: "OpenRouter"
@@ -71,6 +73,8 @@ enum ProviderChoice: String, CaseIterable, Identifiable {
         switch self {
         case .grokAPI:
             "Use an xAI API key from console.x.ai. Grok Build plan usage and its signed-in login are separate and are not used here."
+        case .deepSeek:
+            "Enter your DeepSeek API key. We'll find available models through the OpenAI-compatible catalog, or you can add model IDs manually."
         case .openCodeConsole, .openCodeGo:
             "Choose the API format for this connection, then enter your OpenCode API key. Add model IDs manually when its catalog is unavailable."
         case .openRouter:
@@ -93,14 +97,22 @@ enum ProviderChoice: String, CaseIterable, Identifiable {
         default: []
         }
     }
-    var supportsAPIFormat: Bool { self == .openCodeConsole || self == .openCodeGo }
+    var supportsAPIFormat: Bool { self == .deepSeek || self == .openCodeConsole || self == .openCodeGo }
+    var apiFormatNote: String {
+        switch self {
+        case .deepSeek:
+            "DeepSeek serves the same models through all three formats. Choose the format your client uses."
+        default:
+            "Choose the API documented for each model. A mixed OpenCode catalog does not mean every model works through this format."
+        }
+    }
     func effectiveBackendType(for apiFormat: APIFormat = .responses) -> String {
         switch self {
         case .grokAPI:
             "responses-api"
         case .openRouter:
             "chat-completions-api"
-        case .openCodeConsole, .openCodeGo:
+        case .deepSeek, .openCodeConsole, .openCodeGo:
             apiFormat.backendType
         default:
             id
@@ -113,6 +125,11 @@ enum ProviderChoice: String, CaseIterable, Identifiable {
         case .localOpenAI: "http://127.0.0.1:11434/v1"
         case .grokAPI: "https://api.x.ai/v1"
         case .openRouter: "https://openrouter.ai/api/v1"
+        case .deepSeek:
+            switch apiFormat {
+            case .anthropic: "https://api.deepseek.com/anthropic"
+            case .responses, .chatCompletions: "https://api.deepseek.com"
+            }
         case .openCodeConsole:
             switch apiFormat {
             case .anthropic: "https://opencode.ai/inference/anthropic/v1"
