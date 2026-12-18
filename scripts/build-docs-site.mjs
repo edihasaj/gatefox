@@ -124,6 +124,7 @@ ${seoTags(seo)}
   <link rel="stylesheet" href="styles.css">
   <script src="app.js" defer></script>
   <script src="releases.js" type="module"></script>
+  <script defer src="https://insights.applifyer.com/insights.js" data-website-id="adca5e1c-9d20-4fbc-8caa-18e0b406109c" data-domains="gatefox.dev,www.gatefox.dev" data-do-not-track="true" data-exclude-search="true" data-exclude-hash="true"></script>
 </head>
 <body>`;
 const brand = `<a class="brand" href="index.html"><img src="assets/logo.png" width="56" height="56" alt="GateFox fox"><span>GateFox</span></a>`;

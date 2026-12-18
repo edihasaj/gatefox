@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="styles.css">
   <script src="app.js" defer></script>
   <script src="releases.js" type="module" defer></script>
+  <script defer src="https://insights.applifyer.com/insights.js" data-website-id="adca5e1c-9d20-4fbc-8caa-18e0b406109c" data-domains="gatefox.dev,www.gatefox.dev" data-do-not-track="true" data-exclude-search="true" data-exclude-hash="true"></script>
 </head>
 <body>
   <a class="skip" href="#guide">Skip to guide</a>
@@ -28,7 +29,7 @@
       <a href="#clients">07 <span>Other apps</span></a>
       <a href="#service">08 <span>Keep it running</span></a>
       <a href="#troubleshooting">09 <span>Fix a problem</span></a>
-      <a class="page-link" href="reference.html">→ <span>All docs</span></a>
+      <a class="page-link" href="reference.html" data-umami-event="docs_click">→ <span>All docs</span></a>
       <a class="page-link" href="changelog.html">→ <span>Changelog</span></a>
       <a class="page-link first" href="roadmap.html">→ <span>Roadmap · help wanted</span></a>
     </nav>
@@ -42,7 +43,7 @@
       <img class="hero-fox" src="assets/logo.png" width="192" height="192" alt="" aria-hidden="true">
       <h1>All your models.<br>One picker.</h1>
       <p class="lead">Use Claude, ChatGPT, Copilot and local models from the coding app you already use, on your Mac and from your phone.</p>
-      <a class="primary" href="#setup">Set up this Mac <span aria-hidden="true">↓</span></a>
+      <a class="primary" href="#setup" data-umami-event="cta_click">Set up this Mac <span aria-hidden="true">↓</span></a>
       <!-- release-summary -->
       <aside class="release-summary" data-release-panel>
         <div class="release-meta">
@@ -57,7 +58,7 @@
         </div>
         <div class="release-links">
           <a data-release-changelog href="changelog.html">What changed →</a>
-          <a data-release-link href="https://github.com/edihasaj/gatefox/releases/latest">GitHub release ↗</a>
+          <a data-release-link data-umami-event="download_click" href="https://github.com/edihasaj/gatefox/releases/latest">GitHub release ↗</a>
         </div>
       </aside>
       <!-- /release-summary -->
@@ -84,7 +85,7 @@
       </ol>
 
       <h3>The easy way: the app</h3>
-      <p><a class="primary download" data-download href="https://github.com/edihasaj/gatefox/releases/latest">Download for Mac <span data-download-version>(Apple silicon)</span></a></p>
+      <p><a class="primary download" data-download data-umami-event="download_click" href="https://github.com/edihasaj/gatefox/releases/latest">Download for Mac <span data-download-version>(Apple silicon)</span></a></p>
       <p class="release-strip" data-release-strip>
         <span class="release-channel">Latest</span>
         <a class="release-strip-version" data-release-version href="https://github.com/edihasaj/gatefox/releases/latest">the latest release</a>
