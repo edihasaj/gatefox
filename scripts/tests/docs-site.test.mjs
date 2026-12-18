@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readPage, renderPage, renderReference, siteLink, slug } from '../build-docs-site.mjs';
+import { readPage, renderPage, renderRedirectPage, renderReference, siteLink, slug } from '../build-docs-site.mjs';
 
 const page = (name, summary, hints = [], body = '') => readPage(name, `---\nsummary: '${summary}'\nread_when:\n${hints.map(hint => `  - ${hint}\n`).join('')}---\n\n# Title of ${name}\n${body}`);
 
@@ -54,4 +54,20 @@ test('every page gets a canonical URL, its own share image and full social tags;
   assert.match(xml, /S &amp; T/);
   const guide = guideHtml('<head>\n  <meta name="description" content="old">\n  <title>Old</title>\n  <link rel="icon" href="x">\n</head>');
   assert.doesNotMatch(guide, /<title>Old<\/title>|content="old"/); assert.match(guide, /application\/ld\+json/);
+});
+
+test('legacy redirect pages preserve published anchors and redirect cleanly', () => {
+  const html = renderRedirectPage({
+    name: 'ci-cost-policy',
+    title: 'CI cost policy',
+    target: 'ci.html#cost-rules',
+    description: 'CI cost rules now live in the CI guide.',
+    anchors: ['top', 'guide', 'ci-cost-policy', 'local-verification'],
+  });
+  assert.match(html, /meta name="robots" content="noindex"/);
+  assert.match(html, /meta http-equiv="refresh" content="0; url=ci\.html#cost-rules"/);
+  assert.match(html, /link rel="canonical" href="https:\/\/gatefox\.dev\/ci\.html#cost-rules"/);
+  for (const id of ['top', 'guide', 'ci-cost-policy', 'local-verification']) {
+    assert.match(html, new RegExp(`id="${id}"`));
+  }
 });

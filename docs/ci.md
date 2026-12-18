@@ -17,6 +17,7 @@ disabled at the repository level (paused manually on October 14, 2026 per the
 Edi re-enables it and dispatches it himself. See [releasing](RELEASING.md) for
 the release side of the same pause.
 
+<a id="home-ci"></a>
 ## Gate workflow
 
 `.github/workflows/gate.yml` runs the full gate (`npm ci`, build, check, test) on a
