@@ -221,7 +221,7 @@ export class AppServerConnection {
   send(message: Message): void { if (!this.stopping && !this.closed) this.child.stdin.write(JSON.stringify(message) + "\n"); }
   request(method: string, params: Message): Promise<Message> {
     return new Promise((resolve, reject) => {
-      if (this.stopping || this.closed) { reject(new Error("Codex app-server is closed")); return; }
+      if (this.stopping || this.closed) { reject(new AppServerExitedError("Codex app-server is closed")); return; }
       if (this.requests.size >= 256) { reject(new Error("Too many pending Codex requests")); return; }
       const id = ++this.sequence;
       const timer = setTimeout(() => { this.requests.delete(id); reject(requestTimedOut(this.timeouts, method, { engine: this.engine })); }, 120000).unref();

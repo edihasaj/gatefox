@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Two expected outcomes no longer reach GlitchTip as crashes. A request sent to an
+  engine connection that has already closed is now recognized as an engine exit, as
+  it already was for socket connections. Choosing a model that a loaded chat's older
+  catalog does not have now returns the routing code `-32001`; its message to the
+  user is unchanged.
 - Adapter start no longer reports an engine request timeout that its connection already reported. The shared-executor start re-wrapped every failure into a plain `Error` with code `-32001`, which dropped the type the start's filter uses, so a host or engine that stopped answering reached GlitchTip twice: once as `engine_timeout` from the connection and again as `adapter_start`. It keeps the type now, with the same text and code for clients. See `docs/engine-exits.md`.
 - Updates no longer pile up old rollback copies of the app. Every update left a
   hidden `.Harness-Gateway-Update-<uuid>.app` of about 700 MB beside GateFox and

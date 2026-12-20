@@ -147,7 +147,7 @@ export async function route(this: AppServerBackends, method: string, params: Mes
     const model = requestedModel(params);
     const savedNativeChild = typeof params.threadId === "string" && typeof model === "string" && !engine.aliases.has(model)
       && await this.ownsSavedNativeChild(engine, params.threadId, model);
-    if (typeof model === "string" && !engine.aliases.has(model) && !savedNativeChild) throw new Error("This loaded gateway chat uses an older catalog. Start a new chat to use a newly added model without interrupting it.");
+    if (typeof model === "string" && !engine.aliases.has(model) && !savedNativeChild) throw Object.assign(new Error("This loaded gateway chat uses an older catalog. Start a new chat to use a newly added model without interrupting it."), { code: -32001 });
     const compaction = await engine.compaction?.before(method, params);
     if (compaction?.intercepted) return compaction.result || {};
     const loaded = typeof params.threadId === "string" && engine.threads.has(params.threadId);

@@ -124,6 +124,19 @@ test("exitFacts distinguishes engine-initiated exits from adapter stops and thei
   }
 });
 
+test("a request on a closed connection is an engine exit, not an adapter crash", { timeout: 15000 }, async () => {
+  const f = await fixture();
+  const connection = new AppServerConnection(f.sdk, [], async () => {}, () => {});
+  try {
+    assert.deepEqual(object(await connection.request("ping", {})), {});
+    connection.stop();
+    // The adapter reports any other error class to GlitchTip; the text for clients stays the same.
+    await assert.rejects(connection.request("ping", {}), error => error instanceof AppServerExitedError && error.message === "Codex app-server is closed");
+    await connection.exited;
+    await assert.rejects(connection.request("ping", {}), AppServerExitedError);
+  } finally { connection.stop(); await connection.exited; await f.clean(); }
+});
+
 test("a child exit rejects its pending request as a controlled adapter error", { timeout: 15000 }, async () => {
   const f = await fixture(); const connection = new AppServerConnection(f.sdk, [], async () => {}, () => {}, process.env, "gateway");
   try {

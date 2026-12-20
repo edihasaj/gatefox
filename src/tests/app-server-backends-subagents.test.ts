@@ -40,6 +40,8 @@ test("the owning gateway executor accepts only its saved child native model", { 
     await assert.rejects(backend.request("thread/resume", { threadId: "child", config: { model: "missing/alias" } }), /older catalog/);
     await assert.rejects(backend.request("thread/resume", { threadId: "child", model: otherNative }), /older catalog/);
     await assert.rejects(backend.request("thread/resume", { threadId: "child", model: "missing/alias" }), /older catalog/);
+    // A coded refusal is an answer for the user. Without a code the adapter reports it as a crash.
+    await assert.rejects(backend.request("thread/resume", { threadId: "child", model: otherNative }), { code: -32001 });
 
     const internals = backend as unknown as { bindings: Map<string, { connection: { request: (method: string, params: Record<string, unknown>) => Promise<Record<string, unknown>> } }> };
     const engine = internals.bindings.get("child")!;
