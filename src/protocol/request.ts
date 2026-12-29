@@ -42,7 +42,8 @@ export interface TranslationOptions { toolSearch?: boolean;
   /** Record `tool_declarations_merged` for this translation. The server sets it on its one validation pass, so a request is reported once. */
   reportMerges?: boolean }
 export class ResponsesTranslationError extends Error {
-  constructor(message: string, readonly reason: TranslationReason, readonly itemType?: string) { super(message); }
+  /** `clientMessage` is for a fixed text that is safe to return to the caller; without one, the caller gets a general message. */
+  constructor(message: string, readonly reason: TranslationReason, readonly itemType?: string, readonly clientMessage?: string) { super(message); }
 }
 function reject(message: string, reason: TranslationReason, itemType?: string): never { throw new ResponsesTranslationError(message, reason, itemType); }
 function record(value: unknown): Data {

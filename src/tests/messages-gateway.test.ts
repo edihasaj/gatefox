@@ -72,6 +72,23 @@ test("Messages validates before inference and count_tokens explicitly supports c
   } finally { await gateway.close(); }
 });
 
+test("the reason for a refusal reaches the client over HTTP, for every way a request can be refused", async () => {
+  let calls = 0; const gateway = await fixture({ async *infer() { calls++; yield { type: "done", usage }; } });
+  const image = (data: string) => ({ ...input, messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: "image/png", data } }] }] });
+  try {
+    for (const [body, expected] of [
+      [{ ...input, thinking: { type: "disabled" } }, "thinking.type: GateFox cannot turn thinking off on its routes; use 'adaptive' or leave thinking out"],
+      [{ ...input, stop_sequences: ["x"] }, "stop_sequences: Responses API routes do not support stop sequences"],
+      [image("!!!"), "messages.0.content.0.source: Image input must be PNG, JPEG, GIF, or WebP base64 data within 8 MiB"],
+      [image("AAAA"), "messages.0.content.0.source: Image encoding or media type is invalid"],
+    ] as const) {
+      const response = await gateway.post(body); const reply = await response.json() as { error: { type: string; message: string } };
+      assert.equal(response.status, 400); assert.equal(reply.error.type, "invalid_request_error"); assert.equal(reply.error.message, expected);
+    }
+    assert.equal(calls, 0);
+  } finally { await gateway.close(); }
+});
+
 test("Messages JSON preserves model alias, usage, instructions and generation cap", async () => {
   let seen: ResponsesRequest | undefined;
   const gateway = await fixture({ async *infer(request) { seen = request; yield { type: "text", text: "hello" }; yield { type: "done", usage }; } });

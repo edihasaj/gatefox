@@ -10,6 +10,14 @@
   all of these routes. The update check also runs with the review unavailable, so a change
   like this one blocks the update. See
   [auto mode](docs/messages.md#auto-mode).
+- A refused Messages request now says which field is the problem, why, and what to do
+  instead, for example `thinking.type: GateFox cannot keep a fixed thinking budget; use
+  'adaptive' with output_config.effort`. Until now almost all of them read "Messages request
+  contains invalid or unsupported data". Route refusals name the field and the kind of route.
+  No value from the request appears in a message. What is accepted has not changed. Claude
+  Code reads the named field, so 2.1.358 starts a session with one refused request instead
+  of three ([#77](https://github.com/edihasaj/gatefox/issues/77)). See
+  [Known request rejections](docs/messages.md#known-request-rejections).
 - `POST /v1/chat/completions` accepts OpenAI Chat Completions requests, so harnesses such as
   Cline, Aider, Zed, Continue, OpenCode and Goose can use the gateway
   ([#81](https://github.com/edihasaj/gatefox/issues/81)). It streams text, reasoning and tool

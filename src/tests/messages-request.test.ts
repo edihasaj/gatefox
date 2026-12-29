@@ -13,7 +13,7 @@ test("Messages service tiers reach the selected provider without changing effort
     for (const kind of ["claude-subscription", "codex-subscription", "responses-api"] as const) assert.equal(messagesProviderRequest(translated, kind).service_tier, service_tier);
     for (const kind of ["chat-completions-api", "anthropic-api", "grok-subscription"] as const) {
       if (service_tier === "default") assert.equal(messagesProviderRequest(translated, kind).service_tier, "default");
-      else assert.throws(() => messagesProviderRequest(translated, kind), /does not support Messages service tiers/);
+      else assert.throws(() => messagesProviderRequest(translated, kind), /^Error: service_tier: .+ routes do not support service tiers$/);
     }
   }
   for (const service_tier of [null, 1, "Fast", "priority ", "x".repeat(129)]) assert.throws(() => messagesToResponses({ ...base, service_tier }), ProviderError);
@@ -130,4 +130,67 @@ test("display updates are advisory while unsupported effort and safeguards fail 
   assert.throws(() => messagesToResponses({ ...base, thinking: { type: "adaptive", display: "unknown" } }), ProviderError);
   assert.throws(() => messagesToResponses({ ...base, safeguards: { enabled: true } }), ProviderError);
   assert.throws(() => messagesToResponses({ ...base, safeguards: { enabled: false } }), ProviderError);
+});
+
+const plain = { model: "m", max_tokens: 1, messages: [{ role: "user", content: "x" }] };
+const asked = (part: unknown) => ({ ...plain, messages: [{ role: "user", content: "x" }, { role: "assistant", content: "y" }, { role: "user", content: [{ type: "text", text: "z" }, part] }] });
+const withTool = (tool: unknown) => ({ ...plain, tools: [{ name: "ok", input_schema: {} }, tool] });
+const messageOf = (value: unknown): string => { try { messagesToResponses(value); } catch (error) { return (error as Error).message; } return "accepted"; };
+
+test("each unsupported Claude feature is refused by name, with what to do instead", () => {
+  const cases: Array<[unknown, RegExp]> = [
+    [{ ...plain, safeguards: [] }, /^safeguards: Extra inputs are not permitted\. .*CLAUDE_CODE_AUTO_MODE_SERVER=0/],
+    [{ ...plain, mcp_servers: [] }, /^mcp_servers: Extra inputs are not permitted\. .*let the client run them/],
+    [{ ...plain, top_k: 5 }, /^top_k: Extra inputs are not permitted\./],
+    [{ ...plain, brand_new_field: true }, /^brand_new_field: Extra inputs are not permitted$/],
+    [{ ...plain, thinking: { type: "disabled" } }, /^thinking\.type: .*cannot turn thinking off/],
+    [{ ...plain, thinking: { type: "enabled", budget_tokens: 1024 } }, /^thinking\.type: .*fixed thinking budget; use 'adaptive' with output_config\.effort/],
+    [{ ...plain, output_config: { format: { type: "json_schema" } } }, /^output_config\.format: Extra inputs are not permitted\. .*structured output/],
+    [{ ...plain, context_management: { edits: [{ type: "clear_tool_uses_20250919" }] } }, /^context_management\.edits: GateFox does not edit the conversation/],
+    [withTool({ name: "t", input_schema: {}, defer_loading: true }), /^tools\.1\.defer_loading: Extra inputs are not permitted\. .*tool search/],
+    [withTool({ type: "web_search_20250305", name: "web_search", max_uses: 3 }), /^tools\.1\.type: Anthropic's built-in web_search tool is not available/],
+    [withTool({ name: "ok", input_schema: {} }), /^tools\.1\.name: Tool names must be unique$/],
+    [asked({ type: "document", source: {} }), /^messages\.2\.content\.1\.type: Documents and PDFs are not supported/],
+    [asked({ type: "image", source: { type: "url", url: "https://example.com/private.png" } }), /^messages\.2\.content\.1\.source\.type: Images must be inline base64/],
+    [asked({ type: "image", source: { type: "base64", media_type: "image/tiff", data: "AAAA" } }), /^messages\.2\.content\.1\.source: Image input must be PNG/],
+    [asked({ type: "tool_use", id: "a", name: "ok", input: {} }), /^messages\.2\.content\.1\.type: tool_use is not allowed in a user message$/],
+    [asked({ type: "tool_result", tool_use_id: "gone", content: "r" }), /^messages\.2\.content\.1\.tool_use_id: No earlier tool_use has this id$/],
+    [asked({ text: "no type" }), /^messages\.2\.content\.1\.type: Field required$/],
+    [asked({ type: "text", text: "t", citations: [{}] }), /^messages\.2\.content\.1\.citations: Citations are not supported/],
+    [{ ...plain, tools: [{ name: "ok", input_schema: {} }], messages: [{ role: "assistant", content: [{ type: "tool_use", id: "a", name: "ok", input: {} }] }] }, /^messages\.0\.content\.0: This tool_use has no tool_result/],
+    [{ ...plain, messages: [{ role: "assistant", content: [{ type: "tool_use", id: "a", name: "dropped", input: {} }] }, { role: "user", content: [{ type: "tool_result", tool_use_id: "a" }] }] }, /^messages\.0\.content\.0\.name: .*keep declaring it$/],
+    [{ ...plain, max_tokens: undefined }, /^max_tokens: Field required$/],
+    ["text", /^request: Input should be an object$/],
+  ];
+  for (const [value, expected] of cases) assert.match(messageOf(value), expected);
+});
+
+test("a refusal repeats no value the caller sent, and no key that is not a field name", () => {
+  const secret = "sk-private-value"; const id = `web_search_${secret}`;
+  for (const value of [
+    { ...plain, [secret]: 1 }, { ...plain, [`Bearer ${secret}`]: 1 }, { ...plain, ["a".repeat(65)]: 1 }, { ...plain, model: secret, stream: secret }, { ...plain, service_tier: secret.toUpperCase() },
+    { ...plain, thinking: { type: secret } }, { ...plain, output_config: { effort: secret } }, { ...plain, tool_choice: { type: "tool", name: secret } }, { ...plain, metadata: { user_id: { secret } } },
+    withTool({ type: id, name: secret }), withTool({ type: secret, name: secret }), asked({ type: secret }), asked({ type: "tool_result", tool_use_id: secret }), asked({ type: "image", source: { type: secret } }),
+    asked({ type: "image", source: { type: "base64", media_type: secret, data: secret } }), { ...plain, messages: [{ role: secret, content: secret }] },
+  ]) {
+    const message = messageOf(value);
+    assert.notEqual(message, "accepted"); assert.equal(message.toLowerCase().includes("private"), false, message); assert.equal(message.includes("aaaaa"), false, message);
+  }
+  assert.equal(messageOf({ ...plain, [secret]: 1 }), "request: Extra inputs are not permitted (one field name is not valid)");
+  assert.match(messageOf({ ...plain, constructor: 1 }), /^constructor: Extra inputs are not permitted$/);
+  assert.match(messageOf(asked({ type: "constructor" })), /This content type is not supported$/);
+});
+
+test("a route refusal names the field the client sent and the kind of route", () => {
+  const routed = (extra: object, kind: Parameters<typeof messagesProviderRequest>[1]): string => {
+    const request = messagesToResponses({ ...plain, tools: [{ name: "ok", input_schema: {} }], ...extra });
+    try { messagesProviderRequest(request, kind); } catch (error) { return (error as Error).message; } return "accepted";
+  };
+  assert.equal(routed({ service_tier: "priority" }, "chat-completions-api"), "service_tier: Chat Completions API routes do not support service tiers");
+  assert.equal(routed({ temperature: 0.2 }, "codex-subscription"), "temperature: Codex subscription routes do not support sampling options");
+  assert.equal(routed({ top_p: 0.2 }, "claude-subscription"), "top_p: Claude subscription routes do not support sampling options");
+  assert.equal(routed({ stop_sequences: ["x"] }, "copilot-subscription"), "stop_sequences: Copilot subscription routes do not support stop sequences");
+  assert.equal(routed({ stop_sequences: ["x"] }, "responses-api"), "stop_sequences: Responses API routes do not support stop sequences");
+  assert.equal(routed({ tool_choice: { type: "auto", disable_parallel_tool_use: true } }, "claude-subscription"), "tool_choice.disable_parallel_tool_use: Claude subscription routes cannot enforce it");
+  assert.equal(routed({ temperature: 0.2, stop_sequences: ["x"] }, "chat-completions-api"), "accepted");
 });
