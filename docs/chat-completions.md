@@ -150,8 +150,9 @@ and gives the counts when the provider reported them.
 
 - **Claude and Copilot sessions need a conversation ID.** Both subscription routes
   default to live sessions. Chat clients send no conversation ID, and the gateway
-  never invents one. A request with earlier turns therefore fails with a 400
-  (`conversation_id_required`) that says what to change, unless the client sends
+  never invents one. A request with earlier turns therefore fails with a 400. Its
+  code is `invalid_request`, and its message contains `conversation_id_required`
+  and says what to change. This does not happen when the client sends
   `session-id`, `session_id` or `x-opencode-session`, as OpenCode does. The value
   must be different for every chat, so one fixed header in a client's settings is
   not enough. To serve other chat clients, set `claudeSessions.mode: "replay"` or
