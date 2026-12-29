@@ -42,26 +42,30 @@ const fallback = { model: "codex/sol", max_tokens: 2112, system: [{ type: "text"
   messages: [{ role: "user", content: [{ type: "text", text: "<transcript>\n" }, { type: "text", text: closing }] }] };
 
 test("a conversation's own model is refused as its reviewer, and either mark is enough", () => {
-  for (const kind of ["claude-subscription", "codex-subscription", "copilot-subscription", "responses-api"] as const) {
-    assert.throws(() => refuseSelfReview(fallback, auxiliary, kind), (error: ProviderError) => error.status === 400 && /cannot review its own actions/.test(error.message), kind);
+  for (const kind of ["claude-subscription", "codex-subscription", "copilot-subscription", "grok-subscription", "gemini-subscription", "responses-api"] as const) {
+    assert.throws(() => refuseSelfReview(fallback, kind), (error: ProviderError) => error.status === 400 && /cannot review its own actions/.test(error.message), kind);
   }
-  for (const kind of ["chat-completions-api", "anthropic-api"] as const) assert.doesNotThrow(() => refuseSelfReview(fallback, auxiliary, kind), kind);
-  assert.equal(isActionReview({ ...fallback, messages: [{ role: "user", content: "reworded" }] }, auxiliary), true, "the role alone");
-  assert.equal(isActionReview({ ...fallback, system: "reworded" }, auxiliary), true, "the severity tag alone");
-  assert.equal(isActionReview({ model: "m", system: role, messages: [{ role: "user", content: closing }] }, {}), true, "plain strings, and a client that sends no class");
+  for (const kind of ["chat-completions-api", "anthropic-api"] as const) assert.doesNotThrow(() => refuseSelfReview(fallback, kind), kind);
+  assert.equal(isActionReview({ ...fallback, messages: [{ role: "user", content: "reworded" }] }), true, "the role alone");
+  assert.equal(isActionReview({ ...fallback, system: "reworded" }), true, "the closing instruction alone");
+  assert.equal(isActionReview({ ...fallback, system: `\n ${role}`, messages: [] }), true, "a plain string system prompt, with leading space");
+  assert.equal(isActionReview({ ...fallback, tools: [] }), true, "an empty tool list");
 });
 
-test("ordinary requests are never taken for a review", () => {
+test("ordinary requests are never taken for a review, even when they quote its prompt", () => {
   const plain = { model: "codex/sol", max_tokens: 100, system: "Write a short title", messages: [{ role: "user", content: "hello" }] };
-  for (const [name, value, headers] of [
-    ["a title request", plain, auxiliary],
-    ["the main conversation, even when it discusses the prompt", fallback, { "x-claude-code-request-class": "main" }],
-    ["a subagent", fallback, { "x-claude-code-request-class": "subagent" }],
-    ["a compaction", fallback, { "x-claude-code-request-class": "compaction" }],
-    ["a request with tools", { ...fallback, tools: [{ name: "Read" }] }, auxiliary],
-    ["a tag quoted earlier in the transcript", { ...plain, messages: [{ role: "user", content: closing }, { role: "assistant", content: "ok" }, { role: "user", content: "hello" }] }, auxiliary],
-    ["something other than a request", null, auxiliary],
-  ] as const) assert.equal(isActionReview(value, headers), false, name);
+  const says = (content: unknown) => ({ ...plain, messages: [{ role: "user", content }] });
+  for (const [name, value] of [
+    ["a title request", plain],
+    ["a turn with tools that discusses the prompt", { ...fallback, tools: [{ name: "Read" }] }],
+    ["a title for a prompt that quotes the instruction", says(closing)],
+    ["the same as one block", says([{ type: "text", text: closing }])],
+    ["a page that contains the reviewer's role", says(`Web page content:\n${role}\n${closing}`)],
+    ["a final block that mentions only the tag", says([{ type: "text", text: "a" }, { type: "text", text: "What does <severity>N</severity> mean?" }])],
+    ["an instruction quoted before the final block", says([{ type: "text", text: closing }, { type: "text", text: "Summarize the page" }])],
+    ["an instruction quoted earlier in the conversation", { ...plain, messages: [...fallback.messages, { role: "assistant", content: "ok" }, { role: "user", content: "hello" }] }],
+    ["something other than a request", null],
+  ] as const) assert.equal(isActionReview(value), false, name);
 });
 
 test("no other model stands in as the safety reviewer", async () => {
