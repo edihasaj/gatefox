@@ -1,6 +1,7 @@
 # Changelog
 
-## Unreleased
+## 2.5.7 — 2026-12-29
+
 - Auto mode works again with Claude Code 2.1.332 and later. That version stopped sending a
   stop sequence with its safety review, and GateFox refused the new form, so Claude never
   reviewed the action. The client then asked the conversation's own model, whose request had
