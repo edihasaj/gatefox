@@ -140,6 +140,7 @@ account or paid inference is involved.
 | `tool_round_trip` | A real tool call and result pass the parser. |
 | `subagent` | A real subagent keeps its own conversation key. |
 | `auto_review` | The classifier keeps the exact shape Gateway reviews natively, and the reviewed action then runs. A changed shape is refused, which blocks the update. |
+| `auto_review_unavailable` | The Claude review fails. The conversation's own model is then refused as the reviewer, and the action does not run. |
 
 The check also needs Claude Code's session UUID and request-class header on each
 accepted request, because live sessions and hint handling depend on them.

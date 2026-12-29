@@ -32,6 +32,16 @@ test('only the exact classifier shape on a side request counts as a native revie
   }
 });
 
+test('the current first stage is a native review, and a main model asked to review itself is refused', () => {
+  const { stop_sequences: _stop, ...current } = classifier;
+  assert.equal(classifyRequest(current, gateway, undefined, 'auxiliary').verdict, 'native_review');
+  const fallback = { model: 'codex/x', max_tokens: 2112, system: 'You are a security monitor for autonomous AI coding agents.', messages: [{ role: 'user', content: 'hi' }] };
+  assert.equal(classifyRequest(fallback, gateway, undefined, 'auxiliary').verdict, 'self_review_refused');
+  assert.equal(classifyRequest({ ...fallback, stop_sequences: ['</severity>'] }, gateway, undefined, 'auxiliary').verdict, 'self_review_refused', 'the older form');
+  assert.equal(classifyRequest({ ...fallback, brand_new_field: true }, gateway, undefined, 'auxiliary').verdict, 'new_rejection', 'a review cannot hide a new field');
+  assert.equal(classifyRequest({ ...fallback, system: 'Write a title' }, gateway, undefined, 'auxiliary').verdict, 'accepted');
+});
+
 const accepted = { verdict: 'accepted', fields: [], topLevel: [], toolFields: [], betas: [], requestClass: 'main', agent: false, parentSessionId: 'session', sessionId: 'session' };
 const finished = { code: 0, stdout: JSON.stringify({ type: 'result', is_error: false, result: 'SHAPE_OK', modelUsage: {} }) };
 const state = requests => ({ requests, failures: [] });
@@ -51,6 +61,14 @@ test('a clean run passes and every lost contract fails', () => {
   assert.ok(failing({ name: 'auto', permissionMode: 'auto' }, [accepted]).includes('classifier_missing'), 'a run with no classifier proves nothing');
   assert.ok(failing({ name: 'auto', permissionMode: 'auto' }, [accepted, reviewed]).includes('reviewed_action_did_not_run'));
   assert.deepEqual(failing({ name: 'auto', permissionMode: 'auto' }, [accepted, reviewed, { ...accepted, agent: true, sessionId: 'child' }]), []);
+  const unavailable = { name: 'unavailable', permissionMode: 'auto', reviewUnavailable: true };
+  const refused = { ...accepted, verdict: 'self_review_refused', requestClass: 'auxiliary' };
+  const denied = { code: 1, stdout: '' };
+  assert.deepEqual(failing(unavailable, [accepted, reviewed, refused], denied), [], 'a denied action may end the client in an error');
+  assert.ok(failing(unavailable, [accepted, reviewed], denied).includes('self_review_not_refused'), 'a run that never asked proves nothing');
+  assert.ok(failing(unavailable, [accepted, reviewed, refused, { ...accepted, requestClass: 'auxiliary' }], denied).includes('self_review_accepted'));
+  assert.ok(failing(unavailable, [accepted, reviewed, refused, { ...accepted, agent: true, sessionId: 'child' }], denied).includes('unreviewed_action_ran'));
+  assert.ok(failing(unavailable, [accepted, reviewed, refused], { timedOut: true, stdout: '' }).includes('client_timeout'));
   assert.ok(failing({ name: 'mcp', mcp: true }, [{ ...accepted, mcpTools: 0 }]).includes('mcp_tools_missing'));
   assert.deepEqual(failing({ name: 'mcp', mcp: true }, [{ ...accepted, mcpTools: 60 }]), []);
   assert.ok(failing(plain, [accepted], { ...finished, code: 1 }).includes('client_exit'), 'success text does not excuse a failed exit');

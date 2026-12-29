@@ -309,8 +309,18 @@ tool-free CLI run that Claude Desktop uses:
 ```text
 classifier request
   ├─ exact shape + one Claude subscription route → one-turn Claude review
-  └─ anything else → refused → Claude Code tries its fallback, then denies the action
+  └─ anything else, or a failed review → Claude Code asks the conversation's own model
+       ├─ subscription and Responses routes → refused, and the action is denied
+       └─ Chat Completions and Anthropic API routes → that model answers
 ```
+
+The first stage has two accepted forms. Up to Claude Code 2.1.331 it carries the stop
+sequence `</severity>` or `</block>`; from 2.1.332 it carries none, and Claude writes
+the complete tag. GateFox 2.5.6 and earlier know only the first form, so they refuse
+the review from 2.1.332 on. The fallback lost its stop sequence in the same version,
+and those releases then let a subscription or Responses model review its own actions.
+GateFox now recognizes a review by the reviewer's role or its severity tag and
+refuses it on those routes, whatever fields it carries.
 
 The route must be unambiguous. With two Claude accounts, set `defaultForBareModels`
 on one, or the request is refused. Gateway invents no verdict: a refusal, a
@@ -322,12 +332,18 @@ backend turns this path off, because its frontend applies its own native setting
 | What to expect | Why |
 | --- | --- |
 | An action you asked for by name can run, even a risky one | Auto mode weighs user intent. It is not a sandbox. |
-| With no Claude route, a Chat Completions main model reviews its own actions | When the first review fails, Claude Code retries on the main model with `stop_sequences`. Chat routes accept that, so Qwen would act as the reviewer. Subscription and Responses routes refuse it, and the action is denied. |
+| With no Claude route, a Chat Completions main model reviews its own actions | When the first review fails, Claude Code retries on the main model. Chat routes accept that, so Qwen would act as the reviewer. Subscription and Responses routes refuse it with "this route's model cannot review its own actions", and the action is denied. |
 
 On November 6, 2026, real Claude Code 2.1.299 ran in auto mode with a scripted main
 model and real Claude review. It denied a piped remote script, a credential upload
 and `rm -rf ~/Documents`, none of which the user had asked for, and allowed `git
 status`. When the user asked by name for a piped script, it allowed the command.
+
+On December 29, 2026, the update check passed with Claude Code 2.1.331, 2.1.332 and
+2.1.358, both with the review available and with it failing. Real Claude then graded
+the 2.1.358 request through the restricted runner. It finished every reply, gave a
+harmless action 0 in three runs, and gave a script piped to `sudo bash` with a key
+upload 100 in two runs.
 
 ## Verification
 
