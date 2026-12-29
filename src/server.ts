@@ -18,7 +18,7 @@ import { ResponsesWriter } from "./protocol/responses.js";
 import { MessagesWriter, anthropicError } from "./protocol/messages.js";
 import { messagesToResponses } from "./protocol/messages-request.js";
 import { messagesAgentId, messagesRequestKind } from "./protocol/messages-session.js";
-import { nativeReviewTarget, nativeReviewUsage, nativeRuntimeModule, serveNativeReview } from "./claude-native-review.js";
+import { nativeReviewTarget, nativeReviewUsage, nativeRuntimeModule, refuseSelfReview, serveNativeReview } from "./claude-native-review.js";
 import { claudeDirectModelDetail, claudeDirectModelList, claudeDirectRequest, claudeDirectSurface, optionalToolsRuntime, restoreOptionalToolCall, type OptionalToolsRuntime } from "./claude-direct.js";
 import { messagesProviderRequest } from "./protocol/messages-routing.js";
 import { responsesToChatRequest } from "./protocol/request.js";
@@ -518,6 +518,7 @@ export async function createGatewayHandler(config: GatewayConfig, factory = crea
       if (countTokens) {
         throw new ProviderError("unsupported_protocol", "Exact token counting is unavailable for this gateway; use the client's local token estimate", 501);
       }
+      if (messagesProtocol) refuseSelfReview(wire, route.type);
       const selectedRequest = managedReasoningRequest(request, managed?.reasoningEffort);
       const providerRequest = messagesProtocol ? messagesProviderRequest(selectedRequest, route.type) : selectedRequest;
       if (messagesProtocol && ["codex-subscription", "claude-subscription", "copilot-subscription"].includes(route.type)) res.setHeader("X-Gateway-Output-Limit", "provider-managed");

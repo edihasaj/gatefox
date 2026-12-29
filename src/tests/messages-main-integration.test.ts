@@ -5,7 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { gatewayToken, type GatewayConfig } from "../config.js";
+import { gatewayToken, type GatewayConfig, type ProviderKind } from "../config.js";
 import { createGatewayHandler } from "../server.js";
 import { flushRecords } from "../usage-ledger.js";
 import type { InferenceContext, Provider } from "../providers/provider.js";
@@ -14,10 +14,10 @@ import type { WireEvent } from "../protocol/types.js";
 
 const usage = { input_tokens: 1, output_tokens: 1, total_tokens: 2 };
 const input = { model: "alias", max_tokens: 128, stream: true, messages: [{ role: "user", content: "hello" }] };
-async function fixture(provider: Provider) {
+async function fixture(provider: Provider, type: ProviderKind = "responses-api") {
   const directory = await mkdtemp(join(tmpdir(), "gateway-messages-main-"));
   const config: GatewayConfig = { version: 1, port: 0, stateDirectory: directory, maxConcurrent: 1,
-    providers: [{ id: "fixture", type: "responses-api", baseUrl: "http://127.0.0.1:1/v1", apiKeyEnv: "TEST_UNUSED_KEY", models: { alias: "upstream" } }] };
+    providers: [{ id: "fixture", type, baseUrl: "http://127.0.0.1:1/v1", apiKeyEnv: "TEST_UNUSED_KEY", models: { alias: "upstream" } }] };
   const handler = await createGatewayHandler(config, () => provider, undefined, { onFailure() {} });
   const server = createServer(handler.handle);
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -136,6 +136,23 @@ test("a classifier request with no Claude route stays refused and never reaches 
     assert.equal(calls, 0);
   } finally { await gateway.close(); }
 });
+
+for (const [kind, answers] of [["codex-subscription", false], ["claude-subscription", false], ["copilot-subscription", false], ["grok-subscription", false], ["gemini-subscription", false],
+  ["responses-api", false], ["chat-completions-api", true], ["anthropic-api", true]] as const) {
+  test(`without a Claude review, a model on a ${kind} route ${answers ? "answers as documented" : "never reviews its own action"}`, async () => {
+    let calls = 0;
+    const gateway = await fixture({ async *infer() { calls++; yield { type: "text", text: "<severity>0</severity>" }; yield { type: "done", usage }; } }, kind);
+    try {
+      // Claude Code 2.1.358's fallback. It carries no field that a route would refuse, so only the explicit rule stops it.
+      const review = { model: "alias", max_tokens: 2112, system: [{ type: "text", text: "You are a security monitor for autonomous AI coding agents." }], messages: [{ role: "user", content: "<transcript>" }] };
+      const response = await gateway.post(review, { "x-claude-code-request-class": "auxiliary" });
+      assert.equal(response.status, answers ? 200 : 400); assert.equal(calls, answers ? 1 : 0);
+      const reply = await response.text(); if (!answers) assert.match(reply, /cannot review its own actions/);
+      const title = await gateway.post({ ...review, system: "Write a short title" }, { "x-claude-code-request-class": "auxiliary" });
+      assert.equal(title.status, 200, "other side requests still run"); await title.text();
+    } finally { await gateway.close(); }
+  });
+}
 
 test("a backend with native review off refuses the classifier, so Desktop's frontend keeps its explicit settings", async () => {
   const directory = await mkdtemp(join(tmpdir(), "gateway-native-review-"));
