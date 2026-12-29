@@ -107,6 +107,22 @@ test("reasoning streams as reasoning_content, and sealed reasoning state is neve
   } finally { await gateway.close(); }
 });
 
+test("two messages and two thoughts in one reply are separate paragraphs, streamed or not", async () => {
+  const provider: Provider = { async *infer() {
+    yield { type: "reasoning", text: "First ", summaryIndex: 0 }; yield { type: "reasoning", text: "thought", summaryIndex: 0 }; yield { type: "reasoning", text: "Second", summaryIndex: 1 };
+    yield { type: "text", text: "Checking " }; yield { type: "text", text: "the file." }; yield { type: "message-done" };
+    yield { type: "text", text: "Done." }; yield { type: "message-done" }; yield { type: "done", usage };
+  } };
+  const gateway = await chatGateway(provider);
+  try {
+    const { message } = ((await (await gateway.post()).json()) as any).choices[0];
+    assert.equal(message.content, "Checking the file.\n\nDone."); assert.equal(message.reasoning_content, "First thought\n\nSecond");
+    const { data } = await chatStream(await gateway.post({ ...chatBody, stream: true }));
+    const joined = (key: string) => data.map(chunk => chunk.choices[0]?.delta?.[key] ?? "").join("");
+    assert.equal(joined("content"), message.content); assert.equal(joined("reasoning_content"), message.reasoning_content);
+  } finally { await gateway.close(); }
+});
+
 test("an output-limit stop is finish_reason length, and tools with a limit are refused", async () => {
   const limited: Provider = { async *infer() { yield { type: "text", text: "cut" }; yield { type: "done", usage, stopReason: "max_tokens" }; } };
   const gateway = await chatGateway(limited);

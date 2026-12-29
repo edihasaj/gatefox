@@ -114,10 +114,19 @@ test("sampling routes keep temperature and stop, and report no ignored parameter
   } finally { await gateway.close(); }
 });
 
+test("disabled parallel calls, which Continue sends with every tool list, are dropped and named where a route cannot enforce them", async () => {
+  for (const kind of ["claude-subscription", "copilot-subscription"] as const) {
+    const seen: ResponsesRequest[] = [];
+    const gateway = await chatGateway(recording(seen), kind);
+    try {
+      const response = await gateway.post({ ...chatBody, parallel_tool_calls: false });
+      assert.equal(response.status, 200); assert.equal(response.headers.get("x-gateway-ignored-parameters"), "parallel_tool_calls");
+      assert.equal(seen[0]!.parallel_tool_calls, undefined);
+    } finally { await gateway.close(); }
+  }
+});
+
 test("routes that cannot honour a parameter refuse it by name, not silently", async () => {
-  const claude = await chatGateway(answer, "claude-subscription");
-  try { assert.equal((await claude.post({ ...chatBody, parallel_tool_calls: false })).status, 400); }
-  finally { await claude.close(); }
   const chat = await chatGateway(answer, "chat-completions-api");
   try {
     assert.equal((await chat.post({ ...chatBody, service_tier: "priority" })).status, 400);

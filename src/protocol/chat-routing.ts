@@ -22,12 +22,11 @@ export function chatProviderRequest(request: ResponsesRequest, kind: ProviderKin
   const unsampled = unsampledRoutes.includes(kind);
   if (unsampled) delete result.max_output_tokens;
   const ignored = unsampled ? ["temperature", "top_p"].filter(key => result[key] !== undefined) : [];
+  // Harnesses such as Continue send this by default with every tool list, so refusing it would refuse all their agent work.
+  if (noDisabledParallelRoutes.includes(kind) && result.parallel_tool_calls === false) ignored.push("parallel_tool_calls");
   for (const key of ignored) delete result[key];
   if (result.stop !== undefined && !stopRoutes.includes(kind)) {
     throw new ProviderError("invalid_request", "The selected provider does not support stop sequences", 400);
-  }
-  if (noDisabledParallelRoutes.includes(kind) && result.parallel_tool_calls === false) {
-    throw new ProviderError("invalid_request", "The selected subscription provider cannot enforce disabled parallel tool use", 400);
   }
   return { request: result, ignored, outputLimit: unsampled };
 }

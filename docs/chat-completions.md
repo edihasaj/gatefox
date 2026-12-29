@@ -60,7 +60,7 @@ Messages use the roles `system`, `developer`, `user`, `assistant` and `tool`.
 - User content is text or `image_url` parts. Images must be inline `data:` URIs of
   PNG, JPEG, GIF or WebP data up to 8 MiB. Remote image URLs are refused, not fetched.
 - Assistant content is text or `refusal` parts. A refusal stays visible as text.
-- A tool result must name a call earlier in the request. Each call needs exactly one
+- A tool result is text or inline `image_url` parts. It must name a call earlier in the request. Each call needs exactly one
   result. A call to a tool the request no longer declares is accepted, and the route
   decides how to replay it.
 - A call with empty arguments is replayed as `{}`.
@@ -93,10 +93,11 @@ without thinking after the first tool turn.
 | `codex-subscription`, `claude-subscription`, `copilot-subscription`, `grok-subscription`, `gemini-subscription` | Dropped, named in `X-Gateway-Ignored-Parameters` | Refused (400) | Not enforced; `X-Gateway-Output-Limit: provider-managed` |
 
 Subscription routes drop `temperature` and `top_p` instead of failing, because chat
-harnesses send them by default. The header lists only the parameters that were
+harnesses send them by default. `parallel_tool_calls: false` is dropped the same way on
+Claude and Copilot subscriptions, which cannot enforce it, so a reply can hold several
+calls although the client asked for one. The header lists only the parameters that were
 actually dropped, for example `temperature,top_p`. A non-default `service_tier`
-is refused on routes that cannot take one. `parallel_tool_calls: false` is refused
-on Claude and Copilot subscriptions, which cannot enforce it.
+is refused on routes that cannot take one.
 
 ## Streaming
 
@@ -112,6 +113,9 @@ Frames are `data: <json>` lines with no `event:` line.
 5. With `stream_options.include_usage`, a last chunk has `choices: []` and `usage`.
 6. The stream ends with `data: [DONE]`.
 
+A reply with several messages, or several thoughts, separates them with an empty line,
+because the format has one `content` and one `reasoning_content` per reply.
+
 A quiet stream sends `: keep-alive` comment lines, which clients ignore. A
 non-streamed reply is one `chat.completion` object with the same `message` and
 `usage`.
@@ -124,10 +128,17 @@ non-streamed reply is one `chat.completion` object with the same `message` and
 
 Every error body has the OpenAI shape: `{"error": {"message", "type", "param": null, "code"}}`.
 
-| Moment | Status | Result |
+| Request | Status | Result |
 | --- | --- | --- |
-| Before the reply starts | The failure's HTTP status (400, 401, 403, 404, 429, 502, 503, 504) | The error body above. |
-| After the stream started | 200 | One `data: {"error": ...}` frame, then the stream ends with no `[DONE]`. |
+| Refused by the gateway (bad request, sign-in, unknown model, full queue) | 400, 401, 403, 404, 429 or 503 | The error body above. |
+| Not streamed, provider fails | The failure's status (400, 401, 403, 429, 502, 503, 504) | The error body above. |
+| Streamed, provider fails | Usually 200 | One `data: {"error": ...}` frame, then the stream ends with no `[DONE]`. |
+
+A stream opens before the provider answers, as it does for the other endpoints. A
+provider's rate limit, sign-in failure or context overflow then arrives inside the
+stream, without a `Retry-After` header, and a client that retries by HTTP status does
+not see it. A reply that reaches its output limit in the middle of a tool call is an
+error too, never a call with half its arguments.
 
 `type` is one of `authentication_error`, `permission_error`, `not_found_error`,
 `rate_limit_error`, `invalid_request_error` or `server_error`. `code` is the
@@ -146,6 +157,11 @@ and gives the counts when the provider reported them.
   not enough. To serve other chat clients, set `claudeSessions.mode: "replay"` or
   `copilotSessions.mode: "oneshot"` on that provider. The whole history is then
   sent to the subscription again with every message, which uses more of its quota.
+  A client that sends the ID may change its history, as OpenCode does when it compacts
+  or undoes a message: the session then starts again from the new history.
+- **Grok and Gemini subscriptions.** Grok refuses a chat with earlier turns when the
+  client sends no conversation ID, and has no replay mode. Gemini serves each such
+  request with a session of its own that ends with the reply.
 - **Pooled routes** pin by `prompt_cache_key` when the client sends one. Without it,
   each request is placed freely.
 - **Cache guard.** A chat request has no conversation ID, so all anonymous chat
@@ -154,7 +170,7 @@ and gives the counts when the provider reported them.
 - **Usage ledger.** Chat replies carry no `resp_gl_` or `msg_gl_` marker, and their
   ledger rows have no response ID. The chat ID is the plain `chatcmpl-` form.
 - **Not supported:** JSON response formats, audio output, `n` above 1, logprobs,
-  legacy `functions`, non-function tools and remote image URLs. Each is refused with
-  a 400 that names the field. Fields listed as accepted and dropped never change the reply.
+  legacy `functions`, non-function tools, remote image URLs, and file, audio or video
+  parts. Each is refused with a 400, which names the field when it is a top-level one. Fields listed as accepted and dropped never change the reply.
 - The `/health` feature list does not name this ingress. Probe `POST /v1/chat/completions`
   to detect it.

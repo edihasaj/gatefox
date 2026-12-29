@@ -44,6 +44,9 @@ export class ChatCompletionsWriter {
   private status: "in_progress" | "completed" | "failed" = "in_progress";
   private text = "";
   private reasoning = "";
+  /** The message or thought that ended, so the next one starts a new paragraph: the wire format has one text per reply. */
+  private messageEnded = false;
+  private thought: string | undefined;
   private readonly calls: Call[] = [];
   private readonly ids = new Set<string>();
   private finishReason: FinishReason = "stop";
@@ -67,13 +70,25 @@ export class ChatCompletionsWriter {
   accept(event: InferenceEvent): void {
     if (this.status !== "in_progress") throw new Error("Provider emitted after the Chat Completions response ended");
     switch (event.type) {
-      case "text": if (event.text) { this.text += event.text; this.emit(this.chunk({ content: event.text })); } return;
-      case "reasoning": if (event.text) { this.reasoning += event.text; this.emit(this.chunk({ reasoning_content: event.text })); } return;
+      case "text": this.acceptText(event.text); return;
+      case "message-done": this.messageEnded = true; return;
+      case "reasoning": this.acceptReasoning(event); return;
       case "tool": this.acceptTool(event); return;
       case "done": this.finish(event); return;
-      // Message boundaries, sealed reasoning state, native items and transport metadata are not Chat Completions output.
+      // Sealed reasoning state, native items and transport metadata are not Chat Completions output.
       default: return;
     }
+  }
+  private acceptText(value: string): void {
+    if (!value) return;
+    const text = this.messageEnded && this.text ? `\n\n${value}` : value;
+    this.messageEnded = false; this.text += text; this.emit(this.chunk({ content: text }));
+  }
+  private acceptReasoning(event: Extract<InferenceEvent, { type: "reasoning" }>): void {
+    if (!event.text) return;
+    const thought = `${event.id ?? ""}:${event.summaryIndex ?? ""}`;
+    const text = this.reasoning && this.thought !== thought ? `\n\n${event.text}` : event.text;
+    this.thought = thought; this.reasoning += text; this.emit(this.chunk({ reasoning_content: text }));
   }
   private acceptTool(event: Extract<InferenceEvent, { type: "tool" }>): void {
     const { id, function: fn } = event.call;

@@ -70,6 +70,14 @@ export interface Provider {
 }
 
 /**
+ * A client that sends its whole history with every request under its own conversation ID, so a changed history is its own
+ * compaction, undo or edit and may start the live session again. Without this the changed chat could never continue.
+ */
+export const ownsConversationHistory = (request: ResponsesRequest, context: InferenceContext): boolean => !context.threadId && !!context.sessionId
+  && (context.clientProtocol === "chat" || context.clientProtocol === "messages"
+    && (request.client_metadata as { session_id?: unknown } | undefined)?.session_id === context.sessionId);
+
+/**
  * A client whose reply can end at its output limit, as Messages and Chat Completions do (finish_reason `length`).
  * A Responses client gets the provider's existing incomplete-output error instead.
  */

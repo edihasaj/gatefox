@@ -34,14 +34,14 @@ function only(value: Data, allowed: readonly string[]): void { for (const key of
 const hints = ["cache_control"];
 function required(value: unknown): unknown { return value === undefined ? invalid() : value; }
 
-/** Text parts only, as system, developer and tool output carry them. A plain string is one text part. */
-function textParts(content: unknown, output = false): ResponsesContentPart[] {
-  if (typeof content === "string") return [{ type: output ? "output_text" : "input_text", text: content }];
+/** Text parts only, as system and developer messages carry them. A plain string is one text part. */
+function textParts(content: unknown): ResponsesContentPart[] {
+  if (typeof content === "string") return [{ type: "input_text", text: content }];
   return list(content).map(item => {
     const part = present(object(item));
     if (part.type !== "text") invalid();
     only(part, ["type", "text", ...hints]);
-    return { type: output ? "output_text" : "input_text", text: textOf(part.text) };
+    return { type: "input_text", text: textOf(part.text) };
   });
 }
 
@@ -55,6 +55,7 @@ function image(part: Data): ResponsesContentPart {
   return { type: "input_image", image_url: `data:${converted.mediaType};base64,${converted.data}`, ...(converted.detail ? { detail: converted.detail } : {}) };
 }
 
+/** Text and inline images, as user messages and tool results carry them. */
 function userParts(content: unknown): ResponsesContentPart[] {
   if (typeof content === "string") return [{ type: "input_text", text: content }];
   const items = list(content); if (!items.length) invalid();
@@ -107,7 +108,7 @@ function replayMessage(source: unknown, replay: Replay): void {
     const id = nonempty(message.tool_call_id);
     if (!replay.names.has(id) || replay.answered.has(id)) invalid();
     replay.answered.add(id);
-    const output = typeof message.content === "string" ? message.content : textParts(required(message.content), false);
+    const output = typeof message.content === "string" ? message.content : userParts(required(message.content));
     replay.items.push({ type: "function_call_output", call_id: id, name: replay.names.get(id), output });
     return;
   }

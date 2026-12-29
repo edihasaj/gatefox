@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { chatCompletionsIncludeUsage, chatCompletionsToResponses } from "../protocol/chat-completions-request.js";
 import { CliContinuityUnavailable } from "../providers/cli-continuity.js";
-import { ProviderError } from "../providers/provider.js";
+import { ownsConversationHistory, ProviderError } from "../providers/provider.js";
 
 // A 1x1 PNG, the smallest real image the inline-image check accepts.
 const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
@@ -112,6 +112,26 @@ test("images: inline data is kept, remote URLs are refused by name of the rule",
   assert.deepEqual(converted.input, [{ type: "message", role: "user", content: [
     { type: "input_text", text: "see" }, { type: "input_image", image_url: `data:image/png;base64,${png}`, detail: "low" }] }]);
   assert.match(refusal({ ...base, messages: [{ role: "user", content: [{ type: "image_url", image_url: { url: "https://example.com/a.png" } }] }] }), /inline base64 data URIs/);
+});
+
+test("a tool result keeps its image, as Zed returns one", () => {
+  const url = `data:image/png;base64,${png}`;
+  const converted = chatCompletionsToResponses({ ...base, messages: [
+    { role: "assistant", tool_calls: [{ id: "c", type: "function", function: { name: "shot", arguments: "{}" } }] },
+    { role: "tool", tool_call_id: "c", content: [{ type: "text", text: "screen" }, { type: "image_url", image_url: { url } }] },
+  ] });
+  assert.deepEqual((converted.input as unknown[])[1], { type: "function_call_output", call_id: "c", name: "shot",
+    output: [{ type: "input_text", text: "screen" }, { type: "input_image", image_url: url }] });
+});
+
+test("a chat client that names its conversation may replace its own history", () => {
+  const request = chatCompletionsToResponses(base);
+  assert.equal(ownsConversationHistory(request, { clientProtocol: "chat", sessionId: "s" }), true);
+  assert.equal(ownsConversationHistory(request, { clientProtocol: "chat" }), false);
+  assert.equal(ownsConversationHistory(request, { clientProtocol: "chat", sessionId: "s", threadId: "t" }), false);
+  assert.equal(ownsConversationHistory(request, { clientProtocol: "messages", sessionId: "s" }), false);
+  assert.equal(ownsConversationHistory({ ...request, client_metadata: { session_id: "s" } }, { clientProtocol: "messages", sessionId: "s" }), true);
+  assert.equal(ownsConversationHistory(request, { clientProtocol: "responses", sessionId: "s" }), false);
 });
 
 test("tools are functions only, and tool_choice names a declared tool", () => {
