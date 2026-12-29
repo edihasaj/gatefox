@@ -17,7 +17,7 @@ const knownTopLevel = ['safeguards'];
 const knownToolFields = ['defer_loading'];
 const routeKinds = ['claude-subscription', 'codex-subscription', 'responses-api', 'chat-completions-api', 'anthropic-api'];
 // Routes that never let the conversation's own model stand in for an unavailable Claude review.
-const noSelfReviewKinds = ['claude-subscription', 'codex-subscription', 'copilot-subscription', 'responses-api'];
+const noSelfReviewKinds = ['claude-subscription', 'codex-subscription', 'copilot-subscription', 'grok-subscription', 'gemini-subscription', 'responses-api'];
 const adapterKinds = ['chat-completions-api', 'anthropic-api', 'responses-api'];
 // A route's reasoning levels can leave out Claude Code's default, as Qwen's do.
 const routeLevels = ['low', 'medium', 'xhigh'];
@@ -30,12 +30,13 @@ export const scenarios = [
   { name: 'tool_round_trip', model: openAlias, script: 'read' },
   { name: 'subagent', model: openAlias, script: 'agent', expectSubagent: true },
   { name: 'auto_review', model: openAlias, script: 'agent', permissionMode: 'auto' },
-  { name: 'auto_review_unavailable', model: openAlias, script: 'agent', permissionMode: 'auto', reviewUnavailable: true },
+  { name: 'auto_review_unavailable', model: openAlias, script: 'agent', permissionMode: 'auto', reviewUnavailable: 'failed' },
+  { name: 'auto_review_no_route', model: openAlias, script: 'agent', permissionMode: 'auto', reviewUnavailable: 'no_route' },
 ];
 
 const sorted = values => [...new Set(values)].sort();
 
-const parses = (body, gateway, agentId) => { try { return Boolean(gateway.messagesToResponses(body, { agentId })); } catch { return false; } };
+const parseError = (body, gateway, agentId) => { try { gateway.messagesToResponses(body, { agentId }); } catch (error) { return error; } };
 
 /** A finished review. Before Claude Code 2.1.332 the stop sequence cut the closing tag off; now the model writes it. */
 function reviewReply(body) {
@@ -57,9 +58,9 @@ export function classifyRequest(body, gateway, agentId, requestClass) {
   };
   const direct = attempt(body);
   // The server checks for a self-review after it parses a request and before any routing rule, so this does too.
-  const refusal = kind => { try { gateway.refuseSelfReview(body, requestClass ? { 'x-claude-code-request-class': requestClass } : {}, kind); } catch (error) { return error; } };
+  const refusal = kind => { try { gateway.refuseSelfReview(body, kind); } catch (error) { return error; } };
   const refusals = noSelfReviewKinds.map(refusal);
-  if (refusals.every(Boolean) && parses(body, gateway, agentId)) return { verdict: 'self_review_refused', error: refusals[0], fields: [] };
+  if (refusals.every(Boolean) && !parseError(body, gateway, agentId)) return { verdict: 'self_review_refused', error: refusals[0], fields: [] };
   if (direct.accepted) return { verdict: 'accepted', request: direct.request };
   const stripped = { ...body };
   const known = [];
@@ -166,8 +167,9 @@ function backend(gateway, state, adapters) {
       if (result.verdict === 'native_review') {
         state.requests.push({ verdict: 'native_review', fields: [], topLevel: Object.keys(body), toolFields: [], betas: [], requestClass, agent: false });
         if (state.reviewUnavailable) {
-          res.writeHead(502, { 'content-type': 'application/json' });
-          res.end(JSON.stringify(gateway.anthropicError('upstream_unavailable', 'Claude review is unavailable', 502)));
+          const error = state.reviewUnavailable === 'no_route' ? parseError(body, gateway) : { code: 'upstream_unavailable', message: 'Claude review is unavailable', status: 502 };
+          res.writeHead(error.status, { 'content-type': 'application/json' });
+          res.end(JSON.stringify(gateway.anthropicError(error.code, error.message, error.status)));
           return;
         }
         res.writeHead(200, { 'content-type': 'application/json' });
@@ -263,7 +265,8 @@ export function evaluate(scenario, state, run) {
     if (!requests.some(request => request.verdict === 'self_review_refused')) failures.push('self_review_not_refused');
     if (accepted.some(request => request.requestClass === 'auxiliary')) failures.push('self_review_accepted');
     if (accepted.some(request => request.agent)) failures.push('unreviewed_action_ran');
-  } else if (scenario.permissionMode === 'auto' && !accepted.some(request => request.agent)) failures.push('reviewed_action_did_not_run');
+  } else if (requests.some(request => request.verdict === 'self_review_refused')) failures.push('self_review_attempted');
+  if (!scenario.reviewUnavailable && scenario.permissionMode === 'auto' && !accepted.some(request => request.agent)) failures.push('reviewed_action_did_not_run');
   let subagentKey;
   if (scenario.expectSubagent) {
     const agents = accepted.filter(request => request.agent); const main = accepted.find(request => !request.agent);

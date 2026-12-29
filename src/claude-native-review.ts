@@ -63,33 +63,33 @@ export function nativeReviewHeaders(headers: IncomingHttpHeaders): Record<string
   return result;
 }
 
-/** Routes whose own model never stands in as the reviewer. A Chat Completions or Anthropic API route still answers what the client asks. */
-const noSelfReviewRoutes: readonly ProviderKind[] = ["claude-subscription", "codex-subscription", "copilot-subscription", "responses-api"];
-const lastText = (value: unknown): string => {
-  const block: unknown = Array.isArray(value) ? value.at(-1) : value;
-  if (typeof block === "string") return block;
-  return record(block) && typeof block.text === "string" ? block.text : "";
-};
+/** Routes whose own model never stands in as the reviewer: every subscription, and the Responses API. The other API routes answer what the client asks. */
+const noSelfReviewRoutes: readonly ProviderKind[] = ["claude-subscription", "codex-subscription", "copilot-subscription", "grok-subscription", "gemini-subscription", "responses-api"];
+const blockText = (block: unknown): string => typeof block === "string" ? block : record(block) && typeof block.text === "string" ? block.text : "";
+const blocksOf = (value: unknown): unknown[] => Array.isArray(value) ? value : [value];
 
 /**
- * Claude Code's auto-mode review, whichever model it names: a tool-free side request that carries the reviewer's role or asks for its
- * severity tag. Either mark is enough, so one reworded prompt does not turn the check off.
+ * Claude Code's auto-mode review, whichever model it names: a tool-free request that carries the reviewer's role, or closes with the
+ * client's instruction to answer in a severity tag. Either mark is enough, so one reworded prompt does not turn the check off. The
+ * instruction counts only in a final block of its own, because a page or a prompt can quote it. Headers play no part: a renamed request
+ * class must not let a review through, and ordinary turns carry tools.
  */
-export function isActionReview(wire: unknown, headers: IncomingHttpHeaders): boolean {
-  if (!record(wire) || !nativeReviewHeaders(headers) || (Array.isArray(wire.tools) && wire.tools.length)) return false;
-  const system = Array.isArray(wire.system) ? wire.system.map(block => lastText([block])) : [lastText(wire.system)];
-  if (system.some(text => text.startsWith("You are a security monitor for autonomous AI coding agents"))) return true;
+export function isActionReview(wire: unknown): boolean {
+  if (!record(wire) || (Array.isArray(wire.tools) && wire.tools.length)) return false;
+  if (blocksOf(wire.system).some(block => blockText(block).trimStart().startsWith("You are a security monitor for autonomous AI coding agents"))) return true;
   const last: unknown = Array.isArray(wire.messages) ? wire.messages.at(-1) : undefined;
-  return record(last) && lastText(last.content).includes("<severity>N</severity>");
+  const blocks = record(last) ? blocksOf(last.content) : [];
+  return blocks.length > 1 && /respond with <severity>N<\/severity>/i.test(blockText(blocks.at(-1)));
 }
 
 /**
  * When the Claude review is unavailable, the client asks the conversation's own model to review its own action. Up to Claude Code 2.1.331
- * that request carried a stop sequence, which these routes refuse. It no longer does, so the refusal is explicit and the action stays denied.
+ * that request carried a stop sequence, which most of these routes refuse. It no longer does, so the refusal is explicit and the action
+ * stays denied.
  */
-export function refuseSelfReview(wire: unknown, headers: IncomingHttpHeaders, kind: ProviderKind): void {
-  if (noSelfReviewRoutes.includes(kind) && isActionReview(wire, headers)) {
-    throw new ProviderError("invalid_request", "Auto mode needs a Claude review, and this route's model cannot review its own actions. Connect a Claude subscription to GateFox, or approve the action yourself", 400);
+export function refuseSelfReview(wire: unknown, kind: ProviderKind): void {
+  if (noSelfReviewRoutes.includes(kind) && isActionReview(wire)) {
+    throw new ProviderError("invalid_request", "Auto mode needs a review by Claude, and a conversation's own model cannot review its own actions. Check that GateFox has one working Claude subscription for reviews, or approve the action yourself", 400);
   }
 }
 

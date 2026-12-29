@@ -361,7 +361,7 @@ export async function createGatewayHandler(config: GatewayConfig, factory = crea
       if (countTokens) {
         throw new ProviderError("unsupported_protocol", "Exact token counting is unavailable for this gateway; use the client's local token estimate", 501);
       }
-      if (messagesProtocol) refuseSelfReview(wire, req.headers, route.type);
+      if (messagesProtocol) refuseSelfReview(wire, route.type);
       const selectedRequest = managedReasoningRequest(request, managed?.reasoningEffort);
       const routed = providerRequestFor(clientProtocol, selectedRequest, route.type);
       for (const [name, value] of Object.entries(routed.headers)) res.setHeader(name, value);
