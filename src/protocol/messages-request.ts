@@ -10,7 +10,7 @@ const list = (value: unknown, path: string): unknown[] => Array.isArray(value) ?
 const text = (value: unknown, path: string): string => typeof value === "string" ? value : refuse(path, value === undefined ? "Field required" : "Input should be a string");
 const nonempty = (value: unknown, path: string): string => {
   const result = text(value, path);
-  if (!result.trim() || result.length > 1024 || result.includes("\0")) refuse(path, "Input should be 1 to 1024 characters, and not blank");
+  if (!result.trim() || result.length > 1024 || result.includes("\0")) refuse(path, "Input should be 1 to 1024 characters, not blank, and without NUL characters");
   return result;
 };
 const positiveInteger = (value: unknown, path: string): number => Number.isInteger(value) && Number(value) > 0 ? Number(value) : refuse(path, value === undefined ? "Field required" : "Input should be a positive integer");
@@ -32,8 +32,9 @@ function image(part: Data, path: string): ResponsesContentPart {
   const encoded = `data:${text(source.media_type, at(from, "media_type"))};base64,${text(source.data, at(from, "data"))}`;
   let converted: ReturnType<typeof inlineImage>;
   try { converted = inlineImage(encoded); } catch (error) {
-    if (error instanceof ResponsesTranslationError) throw new ResponsesTranslationError(`${from}: ${error.message}`, error.reason);
-    throw error;
+    if (!(error instanceof ResponsesTranslationError)) throw error;
+    const message = `${from}: ${error.message}`;
+    throw new ResponsesTranslationError(message, error.reason, undefined, message);
   }
   return { type: "input_image", image_url: `data:${converted.mediaType};base64,${converted.data}`, ...(converted.detail ? { detail: converted.detail } : {}) };
 }

@@ -316,11 +316,12 @@ refused request instead of three.
 | --- | --- |
 | Thinking turned off, or a fixed budget | `thinking.type` |
 | Structured output | `output_config.format` |
-| Documents, PDFs, uploaded files, image URLs | the content block |
+| Documents, PDFs, uploaded files | the content block's `type` |
+| Image URLs and uploaded images | the content block's `source.type` |
 | Anthropic's built-in tools, such as web search | `tools.N.type`, and their blocks in history |
 | MCP servers run by Anthropic, `top_k`, `container`, `speed` | the field |
 | Context edits other than keeping all thinking | `context_management.edits` |
-| Citations | the text block |
+| Citations | the text block's `citations` |
 | Service tier, sampling, stop sequences, disabled parallel tool use | the field, on routes that lack it |
 
 Claude Code itself sends two fields that are refused. The

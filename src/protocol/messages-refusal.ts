@@ -18,7 +18,7 @@ const requestHints: Record<string, string> = {
   mcp_servers: "GateFox does not connect to MCP servers; let the client run them and send their tools",
   container: "GateFox routes have no Anthropic code execution container",
   top_k: "GateFox does not carry it to any route",
-  speed: "GateFox takes the speed from service_tier",
+  speed: "Leave it out; GateFox takes the speed from service_tier",
 };
 const toolHints: Record<string, string> = {
   defer_loading: "GateFox does not support tool search; send every tool in full",
