@@ -28,7 +28,8 @@ export function validCustomFunctionEnvelope(identity: ResponseToolIdentity, argu
   } catch { return false; }
 }
 
-function hashedWireName(identity: ResponseToolIdentity, prefix: "grok" | "or"): string {
+type WirePrefix = "grok" | "or" | "ds";
+function hashedWireName(identity: ResponseToolIdentity, prefix: WirePrefix): string {
   // A full SHA-256 base64url digest has only ASCII identifier characters and is
   // stable independently of catalog order, while staying below the providers' 64-character cap.
   return `${prefix}_${createHash("sha256").update(identityKey(identity)).digest("base64url")}`;
@@ -40,7 +41,7 @@ function hashedWireName(identity: ResponseToolIdentity, prefix: "grok" | "or"): 
  * themselves, namespaced ones with a length prefix (`n5_files_read`) so separators stay unambiguous.
  * Reserved shapes (`n<digits>_`, the hash prefix), unsafe or long names use the stable hash.
  */
-function readableWireName(identity: ResponseToolIdentity, prefix: "grok" | "or"): string | undefined {
+function readableWireName(identity: ResponseToolIdentity, prefix: WirePrefix): string | undefined {
   const ordinary = (name: string) => /^[A-Za-z][A-Za-z0-9_-]*$/.test(name);
   const namespace = identity.namespace && identity.namespace !== "functions" ? identity.namespace : undefined;
   if (!ordinary(identity.name) || namespace !== undefined && !ordinary(namespace)) return;
@@ -50,7 +51,7 @@ function readableWireName(identity: ResponseToolIdentity, prefix: "grok" | "or")
 }
 
 /** One readable name per identity; names two identities share (a function and a custom tool) fall back to hashes. */
-function wireName(identity: ResponseToolIdentity, prefix: "grok" | "or", shared: ReadonlySet<string>): string {
+function wireName(identity: ResponseToolIdentity, prefix: WirePrefix, shared: ReadonlySet<string>): string {
   const readable = readableWireName(identity, prefix);
   return readable && !shared.has(readable) ? readable : hashedWireName(identity, prefix);
 }
@@ -76,7 +77,7 @@ function strictFlags(tools: ResponsesTool[]): Map<string, StrictFlag> {
   return result;
 }
 
-function replayBinding(bindings: Map<string, Binding>, item: Item, type: ResponseToolIdentity["type"], prefix: "grok" | "or", taken: ReadonlySet<string>): Binding {
+function replayBinding(bindings: Map<string, Binding>, item: Item, type: ResponseToolIdentity["type"], prefix: WirePrefix, taken: ReadonlySet<string>): Binding {
   if (typeof item.name !== "string" || !item.name) throw invalidRequest();
   const rawNamespace = item.namespace;
   if (rawNamespace !== undefined && typeof rawNamespace !== "string") throw invalidRequest();
@@ -89,7 +90,7 @@ function replayBinding(bindings: Map<string, Binding>, item: Item, type: Respons
   return bindings.get(identityKey(identity)) || { identity, wireName: wireName(identity, prefix, taken), alias: namespace ? `${namespace}.${identity.name}` : identity.name, strict: { present: false } };
 }
 
-function replayItem(item: Item, bindings: Map<string, Binding>, prefix: "grok" | "or", taken: ReadonlySet<string>): Item | undefined {
+function replayItem(item: Item, bindings: Map<string, Binding>, prefix: WirePrefix, taken: ReadonlySet<string>): Item | undefined {
   if (item.type === "additional_tools") return;
   if (item.type === "function_call" || item.type === "custom_tool_call") {
     const binding = replayBinding(bindings, item, item.type === "custom_tool_call" ? "custom" : "function", prefix, taken);
@@ -109,7 +110,7 @@ function replayItem(item: Item, bindings: Map<string, Binding>, prefix: "grok" |
 }
 
 /** Translate tools only after a provider-specific route has selected the function-only wire. */
-export function responsesFunctionTools(body: ResponsesRequest, prefix: "grok" | "or"): ResponsesFunctionToolBridge {
+export function responsesFunctionTools(body: ResponsesRequest, prefix: WirePrefix): ResponsesFunctionToolBridge {
   // Use the already copy-on-write outgoing body, so collaboration's plaintext
   // schema normalization remains effective without ever mutating the caller.
   const declared = declaredResponsesTools(body);

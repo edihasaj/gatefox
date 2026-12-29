@@ -14,7 +14,8 @@ import { telemetry } from "../telemetry.js";
 import { reasoningScope } from "../protocol/reasoning-state.js";
 import { unwrapTurnState, wrapTurnState } from "../protocol/turn-state.js";
 import { plaintextCollaborationTransport, subscriptionCollaborationTransport } from "../protocol/collaboration-transport.js";
-import { apiRoutingHeaders, isOpenRouterApi } from "./api-routing.js";
+import { apiRoutingHeaders, isDeepSeekApi, isOpenRouterApi } from "./api-routing.js";
+import { deepSeekReasoningFallback, deepSeekReasoningInput, sealDeepSeekReasoningItem } from "./deepseek-reasoning.js";
 import { stableResponsesCatalog } from "./responses-catalog.js";
 import { apiCacheTrace } from "./api-cache-trace.js";
 import { grokToolBridge } from "./grok-tools.js";
@@ -224,9 +225,15 @@ export class ResponsesAPI implements Provider {
     const routing = plan ? { ...(context.sessionId ? { "session-id": context.sessionId } : {}), ...(context.threadId ? { "thread-id": context.threadId } : {}),
       ...(turnState ? { "x-codex-turn-state": turnState } : {}) } : {};
     const collaborationTransport = plan ? subscriptionCollaborationTransport(body) : { body: plaintextCollaborationTransport(body) };
-    const functionTools = !plan ? (isOpenRouterApi(this.config) ? responsesFunctionTools(collaborationTransport.body, "or") : grokToolBridge(this.config, request, collaborationTransport.body)) : undefined;
-    const translated = functionTools?.body || collaborationTransport.body;
-    const outgoing = !plan && isOpenRouterApi(this.config) ? stableResponsesCatalog(translated) : translated;
+    const deepseek = !plan && isDeepSeekApi(this.config);
+    const source = deepseek && Array.isArray(collaborationTransport.body.input)
+      ? { ...collaborationTransport.body, input: deepSeekReasoningInput(collaborationTransport.body.input) } : collaborationTransport.body;
+    const functionTools = plan ? undefined : deepseek ? responsesFunctionTools(source, "ds") : isOpenRouterApi(this.config) ? responsesFunctionTools(source, "or") : grokToolBridge(this.config, request, source);
+    const bridged = functionTools?.body || source;
+    // Decided on the bridged request, whose tool list also holds tools declared in `additional_tools` items.
+    const translated = deepseek ? deepSeekReasoningFallback(bridged) : bridged;
+    if (translated !== bridged) telemetry("reasoning_replay_miss", { provider: this.config.id });
+    const outgoing = !plan && (deepseek || isOpenRouterApi(this.config)) ? stableResponsesCatalog(translated) : translated;
     const apiHeaders = !plan ? apiRoutingHeaders(this.config, context, request) : {};
     const cacheTrace = !plan && isOpenRouterApi(this.config) ? apiCacheTrace(this.scope, this.config.id, outgoing, context, apiHeaders["x-session-id"]) : undefined;
     const send = async (payload: unknown): Promise<Response> => {
@@ -361,17 +368,18 @@ export class ResponsesAPI implements Provider {
         }
         return tool(item, snapshot);
       }
-      if (item.type === "reasoning") return [{ type: "reasoning-state", item: hideSummary ? { ...item, summary: [] } : item }];
+      if (item.type === "reasoning") return [{ type: "reasoning-state", ...(deepseek ? { deepseekReasoning: true as const, item: sealDeepSeekReasoningItem(item, hideSummary) } : { item: hideSummary ? { ...item, summary: [] } : item }) }];
       throw new ProviderError("invalid_output", "Provider returned unsupported response output");
     };
     try { for await (const event of readEvents(response.body)) {
       observeResponsesStream(stream, event);
       if (plan && event.type === "codex.rate_limits") try { observeCodexUsage(this.onCodexUsage, codexUsageFromEvent(event), revision); } catch { /* Observation never fails inference. */ }
       if (!hideSummary && event.type === "response.reasoning_summary_text.delta" && typeof event.delta === "string") yield { type: "reasoning", text: event.delta, id: String(event.item_id), summaryIndex: Number(event.summary_index) || 0 };
+      if (!hideSummary && deepseek && event.type === "response.reasoning_text.delta" && typeof event.delta === "string") yield { type: "reasoning", text: event.delta, id: String(event.item_id), summaryIndex: 0 };
       if (event.type === "response.output_item.added") {
         const item = functionTools?.restoreItem(event.item as Record<string, unknown>) || event.item as Record<string, unknown>;
         if (item?.type === "message") output.added(item);
-        if (item?.type === "reasoning") yield { type: "reasoning-state", item: hideSummary ? { ...item, summary: [] } : item };
+        if (item?.type === "reasoning") yield deepseek ? { type: "reasoning-state", deepseekReasoning: true, item: sealDeepSeekReasoningItem(item, hideSummary) } : { type: "reasoning-state", item: hideSummary ? { ...item, summary: [] } : item };
         // Encryption metadata is an explicit transport fact. Record it at the
         // first output boundary so a later done item or final snapshot cannot
         // replace it with plaintext (or different opaque state). Ordinary early

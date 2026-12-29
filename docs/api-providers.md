@@ -14,8 +14,8 @@ normal tool execution, permissions and instructions:
 Codex / Claude / other client → GateFox → API model service
 ```
 
-Add connection offers named presets for Grok API, OpenCode Console, OpenCode Go
-and OpenRouter. Each connection has its own credential and model aliases. The
+Add connection offers named presets for Grok API, OpenCode Console, OpenCode Go,
+OpenRouter and DeepSeek. Each connection has its own credential and model aliases. The
 existing Responses, Anthropic and OpenAI-compatible choices accept other
 compatible services through a custom URL.
 
@@ -24,6 +24,7 @@ compatible services through a custom URL.
 | Grok/xAI API | `responses-api` | `https://api.x.ai/v1` |
 | Anthropic API | `anthropic-api` | `https://api.anthropic.com/v1` |
 | OpenRouter | `chat-completions-api` | `https://openrouter.ai/api/v1` |
+| DeepSeek | `responses-api` | `https://api.deepseek.com` |
 | OpenCode Console Responses | `responses-api` | `https://opencode.ai/inference/openai/v1` |
 | OpenCode Console Chat Completions | `chat-completions-api` | `https://opencode.ai/inference/openai/v1` |
 | OpenCode Console Anthropic | `anthropic-api` | `https://opencode.ai/inference/anthropic/v1` |
@@ -62,6 +63,45 @@ opt-in because only servers whose chat template supports these fields can honor
 it. With the option absent, the standard `reasoning_effort` field is unchanged.
 Keep the model's advertised levels aligned with its actual template, and verify
 the router preserves these kwargs before enabling the option.
+
+## DeepSeek
+
+DeepSeek connects directly with an API key through its Responses API. Usage is
+billed to the DeepSeek balance, and the account needs credit before any request
+works. A new connection starts on `deepseek-flash`; `deepseek-v4-pro` costs more
+and is a deliberate choice. Discovery reads each model's context window and its
+effort levels: `low`, `high` and `max`.
+
+```json
+{ "id": "deepseek", "type": "responses-api", "baseUrl": "https://api.deepseek.com",
+  "credentialFile": "/absolute/path/to/deepseek.token", "models": { "deepseek/deepseek-flash": "deepseek-flash" },
+  "cacheMissLimit": 6 }
+```
+
+DeepSeek builds its prefix cache in the background, so a new worker's first large
+requests can miss it. `"cacheMissLimit": 6` lets it warm up before the shared
+[cache-safety stop](cache-safety.md).
+
+In thinking mode, DeepSeek asks for the reasoning of every previous assistant turn
+on a request that carries tools, and can refuse the request without it. GateFox
+stores none of it:
+
+1. A reply's reasoning goes into the reasoning item's `encrypted_content`, marked
+   for this account route. Claude clients get it as a `redacted_thinking` block.
+   This is encoding, not encryption: the client can read it, as it can read the
+   visible thinking.
+2. The client returns it with the next request, also after a GateFox restart.
+3. GateFox sends it to DeepSeek as `reasoning_text`. Reasoning marked for another
+   route is never sent.
+
+When an earlier turn has no DeepSeek reasoning, for example because another model
+answered it, GateFox sets `reasoning.effort` to `none` rather than let the request
+fail. The turns that follow then have no reasoning either, so thinking stays off
+for the rest of that chat; start a new chat to use it. Requests without tools keep
+their effort. Each case records a `reasoning_replay_miss` event with only the
+provider ID.
+
+This path has mock coverage only. It has not run against the live DeepSeek API.
 
 ## Grok API credits
 

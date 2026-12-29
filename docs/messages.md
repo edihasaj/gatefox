@@ -195,6 +195,11 @@ are not preserved. Unsupported output controls and native `safeguards` return
 an explicit request error. The settings generator does not change permission
 mode or allow rules.
 
+Direct DeepSeek reasoning reaches Messages clients as a `redacted_thinking`
+block, in place and once per reasoning item. The block's `data` carries the
+gateway-sealed reasoning, which the gateway turns back into DeepSeek reasoning
+on the next request. Other providers do not emit `redacted_thinking` blocks.
+
 The optional `service_tier` field forwards the caller's speed selection to the
 provider independently of reasoning effort on Claude and Codex subscriptions
 and Responses API routes. Tier IDs must be lowercase and at most 128 characters;
