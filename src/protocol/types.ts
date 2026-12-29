@@ -115,7 +115,7 @@ export type InferenceEvent =
   | { usage: Usage; type: "done"; serviceTier?: PublicServiceTier; endTurn?: boolean; interrupted?: true; accounting?: UsageAccounting; stopReason?: "max_tokens" | "stop_sequence"; stopSequence?: string;
     /** A private retry can retain total spend while Messages reports the final attempt's current context. */
     clientUsage?: Usage }
-  | { item: Record<string, unknown>; type: "reasoning-state" }
+  | { item: Record<string, unknown>; type: "reasoning-state"; /** DeepSeek only: the item carries sealed reasoning for a redacted_thinking block. */ deepseekReasoning?: true }
   /** An output item the client executes or reads itself (native tool search): streamed back exactly as the upstream sent it. */
   | { item: Record<string, unknown>; type: "native-item" }
   | { text: string; type: "reasoning"; summaryIndex?: number; estimatedTokens?: number; id?: string }

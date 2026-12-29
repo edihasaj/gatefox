@@ -8,6 +8,13 @@ type CacheIdentity = Record<string, unknown>;
 const openRouterSession = (value: unknown): string | undefined =>
   typeof value === "string" && /^[\x21-\x7e]{1,256}$/.test(value) ? value : undefined;
 
+export function isDeepSeekApi(provider: Pick<ProviderConfig, "baseUrl">): boolean {
+  try {
+    const url = new URL(provider.baseUrl || "");
+    return url.origin === "https://api.deepseek.com" && !url.username && !url.password && !url.search && !url.hash && /^\/(?:v1\/?)?$/.test(url.pathname);
+  } catch { return false; }
+}
+
 export function isOpenRouterApi(provider: Pick<ProviderConfig, "baseUrl">): boolean {
   try {
     const url = new URL(provider.baseUrl || "");

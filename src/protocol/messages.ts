@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { InferenceEvent, Usage, WireEvent } from "./types.js";
 
-type Block = { type: "text"; text: string } | { type: "tool_use"; id: string; name: string; input: Record<string, unknown> };
+type Block = { type: "text"; text: string } | { type: "tool_use"; id: string; name: string; input: Record<string, unknown> } | { type: "redacted_thinking"; data: string };
 type StopReason = "end_turn" | "tool_use" | "max_tokens" | "stop_sequence";
 const identifier = () => `msg_${randomUUID().replaceAll("-", "")}`;
 
@@ -33,6 +33,7 @@ export class MessagesWriter {
   private readonly id: string;
   private readonly blocks: Block[] = [];
   private readonly ids = new Set<string>();
+  private readonly redacted = new Set<string>();
   private status: "in_progress" | "completed" | "failed" = "in_progress";
   private textIndex: number | undefined;
   private usage: Usage = { input_tokens: 0, output_tokens: 0, total_tokens: 0 };
@@ -80,6 +81,19 @@ export class MessagesWriter {
     this.emit({ type: "content_block_delta", index, delta: { type: "input_json_delta", partial_json: JSON.stringify(input) } });
     this.emit({ type: "content_block_stop", index });
   }
+  private acceptReasoningState(event: Extract<InferenceEvent, { type: "reasoning-state" }>): void {
+    if (!event.deepseekReasoning) return;
+    const data = event.item.encrypted_content;
+    // Only gateway-sealed values (gws1:) are emitted; the item may repeat, so dedup by id.
+    if (typeof data !== "string" || !data.startsWith("gws1:")) return;
+    const key = typeof event.item.id === "string" && event.item.id ? event.item.id : data;
+    if (this.redacted.has(key)) return;
+    this.redacted.add(key); this.closeText();
+    const index = this.blocks.length;
+    this.blocks.push({ type: "redacted_thinking", data });
+    this.emit({ type: "content_block_start", index, content_block: { type: "redacted_thinking", data } });
+    this.emit({ type: "content_block_stop", index });
+  }
   private finish(event: Extract<InferenceEvent, { type: "done" }>): void {
     if (event.interrupted) throw new Error("Interrupted inference cannot complete a Messages response");
     if (event.stopReason === "max_tokens" && this.ids.size) throw new Error("Provider reached its output limit while returning tools");
@@ -97,7 +111,8 @@ export class MessagesWriter {
       case "text": this.acceptText(event.text); return;
       case "message-done": this.closeText(); return;
       case "tool": this.acceptTool(event); return;
-      case "reasoning": case "reasoning-state": return;
+      case "reasoning": return;
+      case "reasoning-state": this.acceptReasoningState(event); return;
       case "done": this.finish(event); return;
     }
   }

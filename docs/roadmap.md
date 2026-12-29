@@ -23,7 +23,7 @@ deep knowledge of the gateway. Read [CONTRIBUTING.md](../CONTRIBUTING.md) first.
  Claude Code ───────┼─► GateFox ◄──────┤             (Chat Completions ingress)
  Claude Desktop ────┘   │  macOS       └──────────── Linux · Windows
                         ▼
-   Claude · ChatGPT · Copilot · OpenRouter · xAI · local    + DeepSeek direct
+   Claude · ChatGPT · Copilot · OpenRouter · DeepSeek · xAI · local
 ```
 
 ## 1. A better Claude app experience
@@ -39,15 +39,13 @@ deep knowledge of the gateway. Read [CONTRIBUTING.md](../CONTRIBUTING.md) first.
 
 ## 2. DeepSeek
 
-DeepSeek works today through [OpenRouter](api-providers.md). A direct
-connection was built and later removed on 6 November 2026; it can come back as a
-plain API preset.
+DeepSeek connects [directly](api-providers.md#deepseek) through its Responses API,
+from the app's **Add connection** wizard or a JSON entry. Reasoning is kept across
+tool calls and cache hits are reported.
 
 | Work | Why | Start in |
 | --- | --- | --- |
-| Direct DeepSeek API preset ([#78](https://github.com/edihasaj/gatefox/issues/78)) | Lower cost and latency than going through OpenRouter, with DeepSeek's own prefix caching | [API providers](api-providers.md), `src/providers/` |
-| Reasoning replay and cache usage for DeepSeek ([#79](https://github.com/edihasaj/gatefox/issues/79)) | Keep reasoning across tool calls and report cache hits in the [usage ledger](diagnostics.md#usage-ledger) | [Cache safety](cache-safety.md) |
-| DeepSeek in the app's **Add connection** wizard (**good first issue**) ([#80](https://github.com/edihasaj/gatefox/issues/80)) | Today it needs a JSON edit | [App management](app-management.md) |
+| Run long tool sessions against the live API in Codex and Claude Code | The connection has mock coverage only | [API providers](api-providers.md#deepseek) |
 
 ## 3. Any harness that takes an API endpoint
 

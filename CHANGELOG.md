@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- DeepSeek connects directly with an API key, through its Responses API and a preset
+  in the app's Add connection wizard. Its reasoning is kept across tool calls: it
+  travels inside the reply, the client returns it, and GateFox stores nothing. When
+  an earlier turn came from another model, thinking is turned off instead of failing
+  the request. This has mock coverage only and has not run against the live API.
 - Two expected outcomes no longer reach GlitchTip as crashes. A request sent to an
   engine connection that has already closed is now recognized as an engine exit, as
   it already was for socket connections. Choosing a model that a loaded chat's older
