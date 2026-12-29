@@ -295,9 +295,36 @@ appear in the reply. A Responses reply never carries cache writes.
 
 ## Known request rejections
 
-Claude Code sends some fields Gateway cannot honor. Each one fails clearly, and the
-[update check](provider-updates.md#claude-code-request-shapes) fails on any field
-that is not listed here.
+A request Gateway cannot honor is refused before any provider sees it, with a 400
+`invalid_request_error`. The message names the place and the reason, and what to do
+instead when there is something to do:
+
+```text
+tools.3.defer_loading: Extra inputs are not permitted. GateFox does not support tool search; send every tool in full
+messages.4.content.1.type: Documents and PDFs are not supported; send their text or inline images
+thinking.type: GateFox cannot keep a fixed thinking budget; use 'adaptive' with output_config.effort
+stop_sequences: Codex subscription routes do not support stop sequences
+```
+
+The path holds field names and positions only. No value from the request appears in
+it, and a key that does not look like a field name is not repeated. An unknown field
+opens with the Anthropic API's own words, `Extra inputs are not permitted`, because
+Claude Code reads them: with the field named, 2.1.358 starts a session with one
+refused request instead of three.
+
+| Feature | Refused at |
+| --- | --- |
+| Thinking turned off, or a fixed budget | `thinking.type` |
+| Structured output | `output_config.format` |
+| Documents, PDFs, uploaded files, image URLs | the content block |
+| Anthropic's built-in tools, such as web search | `tools.N.type`, and their blocks in history |
+| MCP servers run by Anthropic, `top_k`, `container`, `speed` | the field |
+| Context edits other than keeping all thinking | `context_management.edits` |
+| Citations | the text block |
+| Service tier, sampling, stop sequences, disabled parallel tool use | the field, on routes that lack it |
+
+Claude Code itself sends two fields that are refused. The
+[update check](provider-updates.md#claude-code-request-shapes) fails on any other.
 
 | Field | Result |
 | --- | --- |

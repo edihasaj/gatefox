@@ -35,7 +35,6 @@ deep knowledge of the gateway. Read [CONTRIBUTING.md](../CONTRIBUTING.md) first.
 | Fast and Ultracode controls without patching Claude ([#75](https://github.com/edihasaj/gatefox/issues/75)) | Reasoning controls work on the stock app through [native model metadata](claude-desktop-native-metadata.md); Fast and Ultracode still appear only in the patched [native picker trial](claude-native-trial.md) | `scripts/claude-native-trial/` |
 | Refresh Claude Desktop rows when the catalog changes | A direct profile lists the models present when `configure --direct` ran; a new gateway model needs the command again | [Claude Desktop, served directly](claude-desktop-direct.md) |
 | Long-session checks for Claude Code ([#76](https://github.com/edihasaj/gatefox/issues/76)) | Short checks do not cover long compaction or every MCP schema | [Messages](messages.md), `scripts/e2e-*.mjs` |
-| Clearer errors for unsupported Claude features ([#77](https://github.com/edihasaj/gatefox/issues/77)) | A route that cannot honour a feature should say so in the client, not fail later | [Known request rejections](messages.md#known-request-rejections) |
 
 ## 2. DeepSeek
 
