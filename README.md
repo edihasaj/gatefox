@@ -9,7 +9,7 @@ Claude Desktop.
 
 ```
 Codex · Claude Code · Claude Desktop
-              │  Responses or Messages API
+              │  Responses, Messages or Chat Completions API
               ▼
      GateFox  (on this Mac, 127.0.0.1)
               │  one sign-in per account
@@ -117,6 +117,7 @@ To work in a project on another Mac over SSH from the Codex app or the Claude ap
 | [Guide](https://gatefox.dev): set up, use, add Macs, fix problems | [All docs](https://gatefox.dev/reference.html): searchable index of every topic |
 | [Commands and providers](docs/cli.md) | [Architecture](docs/architecture.md) |
 | [Claude Code](docs/messages.md) · [Claude app](docs/claude-desktop-direct.md) | [API providers](docs/api-providers.md) · [Other Macs](docs/remote.md) |
+| [Chat Completions clients](docs/chat-completions.md) (Cline, Aider, Zed, Continue, OpenCode, Goose) | [Model list](docs/chat-completions.md#endpoints-and-authentication) |
 
 ## Development
 

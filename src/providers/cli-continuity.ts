@@ -3,6 +3,13 @@ import { ProviderError } from "./provider.js";
 /** The CLI providers that hold a live session per conversation and refuse rather than replay one. */
 export type CliContinuityProvider = "Claude" | "Copilot" | "Grok" | "Gemini";
 
+const anonymousAdvice: Record<CliContinuityProvider, string> = {
+  Claude: "Use a client that sends a session-id header, or set claudeSessions.mode to replay, which resends the history with every message.",
+  Copilot: "Use a client that sends a session-id header, or set copilotSessions.mode to oneshot, which resends the history with every message.",
+  Grok: "Use a client that sends a session-id header, or select another model.",
+  Gemini: "Use a client that sends a session-id header, or select another model.",
+};
+
 /** Final before a hidden one-shot fallback: a client must choose whether to retry/reseed. */
 export class CliContinuityUnavailable extends ProviderError {
   constructor(provider: CliContinuityProvider, reason: string) {
@@ -14,6 +21,8 @@ export class CliContinuityUnavailable extends ProviderError {
       ? "Claude session continuation is unavailable (session_dead). Gateway stopped without automatically replaying the conversation. Recover this chat with gatefox claude-sessions recover, compact it, or start a fresh chat. The crash hold expires one hour after failure; blocked retries do not extend it."
       : provider === "Gemini" && ["parked", "reaped", "tool_wait_expired", "closed", "session_missing"].includes(reason)
       ? `This Gemini chat can no longer continue (${reason}): its Gemini session closed, or the chat started on another model. Start a new chat for Gemini, or set geminiSessions.resume to replay so GateFox sends the chat history to a new session.`
+      : reason === "conversation_id_required"
+      ? `This client sends no conversation ID, and the ${provider} subscription route needs one to continue a chat (conversation_id_required). Gateway stopped without resending the whole conversation. ${anonymousAdvice[provider]}`
       : `${provider} session continuation is unavailable (${reason}). Gateway stopped without automatically replaying the conversation. Retry after the provider is available, finish the other active turn, or start a fresh chat.`,
       400, { code: "session_continuity_unavailable", event: "gateway.session", continuityReason: reason });
   }

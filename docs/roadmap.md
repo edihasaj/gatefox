@@ -49,13 +49,13 @@ tool calls and cache hits are reported.
 
 ## 3. Any harness that takes an API endpoint
 
-GateFox accepts the OpenAI **Responses** and Anthropic **Messages** APIs. Many
-coding harnesses only speak **Chat Completions**.
+GateFox accepts the OpenAI **Responses**, Anthropic **Messages** and OpenAI **Chat
+Completions** APIs. Chat Completions ([#81](https://github.com/edihasaj/gatefox/issues/81),
+[#82](https://github.com/edihasaj/gatefox/issues/82)) is done and documented in
+[Chat Completions clients](chat-completions.md). Many coding harnesses speak only Chat Completions.
 
 | Work | Why | Start in |
 | --- | --- | --- |
-| `/v1/chat/completions` ingress, with streaming and tool calls ([#81](https://github.com/edihasaj/gatefox/issues/81)) | Unlocks Cline, Aider, Zed, Continue, Goose and most other harnesses | `src/server.ts`, `src/protocol/`, [architecture](architecture.md) |
-| `/v1/models` listing for that ingress (**good first issue**) ([#82](https://github.com/edihasaj/gatefox/issues/82)) | Harnesses fill their model picker from it | `src/catalog.ts` |
 | Setup recipes per harness (**good first issue**) ([#83](https://github.com/edihasaj/gatefox/issues/83)) | One short, tested page each: OpenCode, Cline, Aider, Zed, Continue, Goose | new `docs/clients/<name>.md` |
 | A harness checklist | What to verify before calling a harness supported | [Checklist for a new harness](harness-identity.md#checklist-for-a-new-harness) |
 

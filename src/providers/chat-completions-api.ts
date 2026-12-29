@@ -2,7 +2,7 @@ import { apiCredential, type ProviderConfig } from "../config.js";
 import { responsesToChatRequest } from "../protocol/request.js";
 import { readEvents } from "../protocol/sse.js";
 import type { ResponsesRequest, InferenceEvent, Usage, OpenAIChatMessage } from "../protocol/types.js";
-import { ProviderError, providerConversationId, type InferenceContext, type Provider } from "./provider.js";
+import { ProviderError, outputLimitClient, providerConversationId, type InferenceContext, type Provider } from "./provider.js";
 import { ChatOverflowGuard, overflowExhausted } from "./chat-overflow-guard.js";
 import { chatIncomplete } from "./chat-incomplete.js";
 import { apiRoutingHeaders } from "./api-routing.js";
@@ -294,7 +294,7 @@ export class ChatCompletionsAPI implements Provider {
           throw new ProviderError("inference_failed", "Chat API inference failed");
         }
         if (event.type === "chat.done") {
-          const capped = context.clientProtocol === "messages" && finish === "length";
+          const capped = outputLimitClient(context) && finish === "length";
           const complete = !!finish && (["stop", "tool_calls"].includes(finish) || capped);
           // vLLM ends an explicitly selected named-tool call with stop rather than tool_calls.
           const namedToolStop = finish === "stop" && choice !== null && typeof choice === "object" && calls.size > 0;

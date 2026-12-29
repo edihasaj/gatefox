@@ -59,7 +59,7 @@ export interface InferenceContext {
   sessionId?: string; threadId?: string; turnId?: string; windowId?: string; requestKind?: InferenceRequestKind;
   /** Caller-declared feature source; explicit sampling sources do not own a durable conversation. */
   threadSource?: string;
-  clientProtocol?: "responses" | "messages"; adaptiveThinking?: boolean;
+  clientProtocol?: "responses" | "messages" | "chat"; adaptiveThinking?: boolean;
   /** Opaque sticky-routing token that Codex echoes for the rest of a turn. */
   turnState?: string;
 }
@@ -68,6 +68,12 @@ export interface Provider {
   readonly emitsTransport?: boolean;
   infer(request: ResponsesRequest, signal: AbortSignal, context?: InferenceContext): AsyncIterable<InferenceEvent>;
 }
+
+/**
+ * A client whose reply can end at its output limit, as Messages and Chat Completions do (finish_reason `length`).
+ * A Responses client gets the provider's existing incomplete-output error instead.
+ */
+export const outputLimitClient = (context: InferenceContext): boolean => context.clientProtocol === "messages" || context.clientProtocol === "chat";
 
 /** Existing thread identities stay stable; session-only clients occupy a separate key space. */
 export function providerConversationId(context: InferenceContext): string | undefined {
