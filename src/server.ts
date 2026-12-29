@@ -15,7 +15,7 @@ import { clientProtocolOf, createWriter, errorBody, failWriter, providerRequestF
 import { chatCompletionsIncludeUsage } from "./protocol/chat-completions-request.js";
 import { modelById, openAIModelList } from "./openai-models.js";
 import { messagesAgentId, messagesRequestKind } from "./protocol/messages-session.js";
-import { nativeReviewTarget, nativeReviewUsage, nativeRuntimeModule, serveNativeReview } from "./claude-native-review.js";
+import { nativeReviewTarget, nativeReviewUsage, nativeRuntimeModule, refuseSelfReview, serveNativeReview } from "./claude-native-review.js";
 import { claudeDirectModelDetail, claudeDirectModelList, claudeDirectRequest, claudeDirectSurface, optionalToolsRuntime, restoreOptionalToolCall, type OptionalToolsRuntime } from "./claude-direct.js";
 import { responsesToChatRequest } from "./protocol/request.js";
 import { reportDroppedSearch } from "./protocol/tool-search-bridge.js";
@@ -361,6 +361,7 @@ export async function createGatewayHandler(config: GatewayConfig, factory = crea
       if (countTokens) {
         throw new ProviderError("unsupported_protocol", "Exact token counting is unavailable for this gateway; use the client's local token estimate", 501);
       }
+      if (messagesProtocol) refuseSelfReview(wire, route.type);
       const selectedRequest = managedReasoningRequest(request, managed?.reasoningEffort);
       const routed = providerRequestFor(clientProtocol, selectedRequest, route.type);
       for (const [name, value] of Object.entries(routed.headers)) res.setHeader(name, value);

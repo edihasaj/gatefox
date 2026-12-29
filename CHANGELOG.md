@@ -1,6 +1,15 @@
 # Changelog
 
 ## Unreleased
+- Auto mode works again with Claude Code 2.1.332 and later. That version stopped sending a
+  stop sequence with its safety review, and GateFox refused the new form, so Claude never
+  reviewed the action. The client then asked the conversation's own model, whose request had
+  lost the stop sequence too, and Codex, Copilot, Claude subscription and Responses routes
+  answered it: the model could approve its own actions. Grok and Gemini routes did so with
+  every client version. GateFox now accepts both review forms and refuses a self-review on
+  all of these routes. The update check also runs with the review unavailable, so a change
+  like this one blocks the update. See
+  [auto mode](docs/messages.md#auto-mode).
 - `POST /v1/chat/completions` accepts OpenAI Chat Completions requests, so harnesses such as
   Cline, Aider, Zed, Continue, OpenCode and Goose can use the gateway
   ([#81](https://github.com/edihasaj/gatefox/issues/81)). It streams text, reasoning and tool

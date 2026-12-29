@@ -221,6 +221,12 @@ test("recognizes only the observed native classifier wire profiles", () => {
   assert.equal(isNativeClassifierRequest({ ...base(), tools: [{ name: "nope" }] }), false);
   assert.equal(isNativeClassifierRequest({ ...base(), max_tokens: 64, stop_sequences: ["END"] }), false);
   assert.equal(isNativeClassifierRequest({ ...base(), max_tokens: 8192, stop_sequences: undefined }), false);
+  // Claude Code 2.1.332 dropped the stop sequence from the first stage.
+  const stageOne = base();
+  delete stageOne.stop_sequences;
+  assert.equal(isNativeClassifierRequest(stageOne), true);
+  assert.equal(isNativeClassifierRequest({ ...stageOne, max_tokens: 128 }), false);
+  assert.equal(isNativeClassifierRequest({ ...stageOne, stop_sequences: undefined }), false);
   const stageTwo = { ...base(), max_tokens: 8192 };
   delete stageTwo.stop_sequences;
   assert.equal(isNativeClassifierRequest(stageTwo), true);

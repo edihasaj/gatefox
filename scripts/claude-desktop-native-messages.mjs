@@ -52,6 +52,8 @@ export function isNativeClassifierRequest(payload) {
   }
   if (payload.tool_choice !== undefined && (!object(payload.tool_choice) || payload.tool_choice.type !== "none")) return false;
   if (payload.max_tokens === 64) {
+    // Claude Code 2.1.332 and later ask the first stage for a complete tag and send no stop sequence.
+    if (!Object.hasOwn(payload, "stop_sequences")) return true;
     return Array.isArray(payload.stop_sequences) && payload.stop_sequences.length === 1
       && (payload.stop_sequences[0] === "</severity>" || payload.stop_sequences[0] === "</block>");
   }
