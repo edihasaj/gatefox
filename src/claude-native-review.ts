@@ -3,7 +3,7 @@ import { access } from "node:fs/promises";
 import type { IncomingHttpHeaders } from "node:http";
 import { delimiter, isAbsolute, join } from "node:path";
 import { cacheGuardedNativeMessages } from "./claude-native-cache.js";
-import type { GatewayConfig, ProviderConfig } from "./config.js";
+import type { GatewayConfig, ProviderConfig, ProviderKind } from "./config.js";
 import { ContextCacheBlocked } from "./context-cache-budget.js";
 import { nativeModelAlias } from "./model-routing.js";
 import { providerCommand } from "./provider-tool-runtime.js";
@@ -61,6 +61,36 @@ export function nativeReviewHeaders(headers: IncomingHttpHeaders): Record<string
   if (beta !== undefined && (typeof beta !== "string" || beta.length > 4096 || !/^[\x20-\x7e]*$/.test(beta))) return;
   if (typeof beta === "string") result["anthropic-beta"] = beta;
   return result;
+}
+
+/** Routes whose own model never stands in as the reviewer. A Chat Completions or Anthropic API route still answers what the client asks. */
+const noSelfReviewRoutes: readonly ProviderKind[] = ["claude-subscription", "codex-subscription", "copilot-subscription", "responses-api"];
+const lastText = (value: unknown): string => {
+  const block: unknown = Array.isArray(value) ? value.at(-1) : value;
+  if (typeof block === "string") return block;
+  return record(block) && typeof block.text === "string" ? block.text : "";
+};
+
+/**
+ * Claude Code's auto-mode review, whichever model it names: a tool-free side request that carries the reviewer's role or asks for its
+ * severity tag. Either mark is enough, so one reworded prompt does not turn the check off.
+ */
+export function isActionReview(wire: unknown, headers: IncomingHttpHeaders): boolean {
+  if (!record(wire) || !nativeReviewHeaders(headers) || (Array.isArray(wire.tools) && wire.tools.length)) return false;
+  const system = Array.isArray(wire.system) ? wire.system.map(block => lastText([block])) : [lastText(wire.system)];
+  if (system.some(text => text.startsWith("You are a security monitor for autonomous AI coding agents"))) return true;
+  const last: unknown = Array.isArray(wire.messages) ? wire.messages.at(-1) : undefined;
+  return record(last) && lastText(last.content).includes("<severity>N</severity>");
+}
+
+/**
+ * When the Claude review is unavailable, the client asks the conversation's own model to review its own action. Up to Claude Code 2.1.331
+ * that request carried a stop sequence, which these routes refuse. It no longer does, so the refusal is explicit and the action stays denied.
+ */
+export function refuseSelfReview(wire: unknown, headers: IncomingHttpHeaders, kind: ProviderKind): void {
+  if (noSelfReviewRoutes.includes(kind) && isActionReview(wire, headers)) {
+    throw new ProviderError("invalid_request", "Auto mode needs a Claude review, and this route's model cannot review its own actions. Connect a Claude subscription to GateFox, or approve the action yourself", 400);
+  }
 }
 
 export interface NativeReviewTarget { alias: string; nativeModel: string; provider: ProviderConfig; headers: Record<string, string>; payload: Record<string, unknown> }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { completedNativeMessage, nativeReviewHeaders, nativeReviewTarget, nativeReviewUsage, serveNativeReview, type NativeRuntime } from "../claude-native-review.js";
+import { completedNativeMessage, isActionReview, nativeReviewHeaders, nativeReviewTarget, nativeReviewUsage, refuseSelfReview, serveNativeReview, type NativeRuntime } from "../claude-native-review.js";
 import type { GatewayConfig } from "../config.js";
 import { ProviderError } from "../providers/provider.js";
 
@@ -24,6 +24,44 @@ test("only the exact classifier on one real Claude route reaches the native revi
     ["a repeated class header", wire, { "x-claude-code-request-class": ["auxiliary", "main"] }],
     ["something other than a request", "text", auxiliary],
   ] as const) assert.equal(await nativeReviewTarget(config([claude("claude")]), value, headers as never), undefined, name);
+});
+
+test("both stage-one forms reach the reviewer: with the old stop sequence and, from Claude Code 2.1.332, without one", async () => {
+  const { stop_sequences: _stop, ...current } = wire;
+  assert.equal((await nativeReviewTarget(config([claude("claude")]), current, auxiliary))?.nativeModel, "claude-sonnet-5");
+  assert.equal(await nativeReviewTarget(config([claude("claude")]), { ...current, max_tokens: 2112 }, auxiliary), undefined, "another limit is another shape");
+  assert.equal(await nativeReviewTarget(config([claude("claude")]), { ...current, stop_sequences: null }, auxiliary), undefined, "a sent field must still hold the known value");
+  const finished = { ...message, content: [{ type: "text", text: "<severity>9</severity>" }], stop_reason: "end_turn", stop_sequence: null };
+  assert.ok(completedNativeMessage(finished, "claude-sonnet-5"));
+});
+
+const role = "You are a security monitor for autonomous AI coding agents.\n\n## Context";
+const closing = "Respond with <severity>N</severity> ONLY.";
+// The client's second choice, as Claude Code 2.1.358 sends it: the conversation's own model, and no field that a route would refuse.
+const fallback = { model: "codex/sol", max_tokens: 2112, system: [{ type: "text", text: "x-anthropic-billing-header: v" }, { type: "text", text: role }],
+  messages: [{ role: "user", content: [{ type: "text", text: "<transcript>\n" }, { type: "text", text: closing }] }] };
+
+test("a conversation's own model is refused as its reviewer, and either mark is enough", () => {
+  for (const kind of ["claude-subscription", "codex-subscription", "copilot-subscription", "responses-api"] as const) {
+    assert.throws(() => refuseSelfReview(fallback, auxiliary, kind), (error: ProviderError) => error.status === 400 && /cannot review its own actions/.test(error.message), kind);
+  }
+  for (const kind of ["chat-completions-api", "anthropic-api"] as const) assert.doesNotThrow(() => refuseSelfReview(fallback, auxiliary, kind), kind);
+  assert.equal(isActionReview({ ...fallback, messages: [{ role: "user", content: "reworded" }] }, auxiliary), true, "the role alone");
+  assert.equal(isActionReview({ ...fallback, system: "reworded" }, auxiliary), true, "the severity tag alone");
+  assert.equal(isActionReview({ model: "m", system: role, messages: [{ role: "user", content: closing }] }, {}), true, "plain strings, and a client that sends no class");
+});
+
+test("ordinary requests are never taken for a review", () => {
+  const plain = { model: "codex/sol", max_tokens: 100, system: "Write a short title", messages: [{ role: "user", content: "hello" }] };
+  for (const [name, value, headers] of [
+    ["a title request", plain, auxiliary],
+    ["the main conversation, even when it discusses the prompt", fallback, { "x-claude-code-request-class": "main" }],
+    ["a subagent", fallback, { "x-claude-code-request-class": "subagent" }],
+    ["a compaction", fallback, { "x-claude-code-request-class": "compaction" }],
+    ["a request with tools", { ...fallback, tools: [{ name: "Read" }] }, auxiliary],
+    ["a tag quoted earlier in the transcript", { ...plain, messages: [{ role: "user", content: closing }, { role: "assistant", content: "ok" }, { role: "user", content: "hello" }] }, auxiliary],
+    ["something other than a request", null, auxiliary],
+  ] as const) assert.equal(isActionReview(value, headers), false, name);
 });
 
 test("no other model stands in as the safety reviewer", async () => {

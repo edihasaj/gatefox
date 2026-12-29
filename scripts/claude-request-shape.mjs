@@ -16,6 +16,8 @@ const declaredWindow = 400000;
 const knownTopLevel = ['safeguards'];
 const knownToolFields = ['defer_loading'];
 const routeKinds = ['claude-subscription', 'codex-subscription', 'responses-api', 'chat-completions-api', 'anthropic-api'];
+// Routes that never let the conversation's own model stand in for an unavailable Claude review.
+const noSelfReviewKinds = ['claude-subscription', 'codex-subscription', 'copilot-subscription', 'responses-api'];
 const adapterKinds = ['chat-completions-api', 'anthropic-api', 'responses-api'];
 // A route's reasoning levels can leave out Claude Code's default, as Qwen's do.
 const routeLevels = ['low', 'medium', 'xhigh'];
@@ -28,9 +30,19 @@ export const scenarios = [
   { name: 'tool_round_trip', model: openAlias, script: 'read' },
   { name: 'subagent', model: openAlias, script: 'agent', expectSubagent: true },
   { name: 'auto_review', model: openAlias, script: 'agent', permissionMode: 'auto' },
+  { name: 'auto_review_unavailable', model: openAlias, script: 'agent', permissionMode: 'auto', reviewUnavailable: true },
 ];
 
 const sorted = values => [...new Set(values)].sort();
+
+const parses = (body, gateway, agentId) => { try { return Boolean(gateway.messagesToResponses(body, { agentId })); } catch { return false; } };
+
+/** A finished review. Before Claude Code 2.1.332 the stop sequence cut the closing tag off; now the model writes it. */
+function reviewReply(body) {
+  const stop = body.stop_sequences?.[0] ?? null;
+  return { id: 'msg_review', type: 'message', role: 'assistant', model: body.model, content: [{ type: 'text', text: stop ? '<severity>0' : '<severity>0</severity>' }],
+    stop_reason: stop ? 'stop_sequence' : 'end_turn', stop_sequence: stop, usage: { input_tokens: 1, output_tokens: 1 } };
+}
 
 /** One verdict for one captured request, using the checkout's real parser and routing rules. */
 export function classifyRequest(body, gateway, agentId, requestClass) {
@@ -44,6 +56,10 @@ export function classifyRequest(body, gateway, agentId, requestClass) {
     } catch (error) { return { accepted: false, error }; }
   };
   const direct = attempt(body);
+  // The server checks for a self-review after it parses a request and before any routing rule, so this does too.
+  const refusal = kind => { try { gateway.refuseSelfReview(body, requestClass ? { 'x-claude-code-request-class': requestClass } : {}, kind); } catch (error) { return error; } };
+  const refusals = noSelfReviewKinds.map(refusal);
+  if (refusals.every(Boolean) && parses(body, gateway, agentId)) return { verdict: 'self_review_refused', error: refusals[0], fields: [] };
   if (direct.accepted) return { verdict: 'accepted', request: direct.request };
   const stripped = { ...body };
   const known = [];
@@ -149,8 +165,13 @@ function backend(gateway, state, adapters) {
       const result = classifyRequest(body, gateway, agentId, requestClass);
       if (result.verdict === 'native_review') {
         state.requests.push({ verdict: 'native_review', fields: [], topLevel: Object.keys(body), toolFields: [], betas: [], requestClass, agent: false });
+        if (state.reviewUnavailable) {
+          res.writeHead(502, { 'content-type': 'application/json' });
+          res.end(JSON.stringify(gateway.anthropicError('upstream_unavailable', 'Claude review is unavailable', 502)));
+          return;
+        }
         res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ id: 'msg_review', type: 'message', role: 'assistant', model: body.model, content: [{ type: 'text', text: '<severity>0' }], stop_reason: 'stop_sequence', stop_sequence: '</severity>', usage: { input_tokens: 1, output_tokens: 1 } }));
+        res.end(JSON.stringify(reviewReply(body)));
         return;
       }
       if (result.verdict === 'accepted') {
@@ -192,7 +213,7 @@ function clientResult(stdout) {
 
 async function runScenario(scenario, { command, gateway, root }) {
   const home = join(root, scenario.name); const work = join(home, 'work'); mkdirSync(work, { recursive: true, mode: 0o700 });
-  const state = { requests: [], failures: [], script: scenario.script, proofFile: join(work, 'proof.txt') };
+  const state = { requests: [], failures: [], script: scenario.script, reviewUnavailable: scenario.reviewUnavailable, proofFile: join(work, 'proof.txt') };
   writeFileSync(state.proofFile, 'shape probe\n', { mode: 0o600 });
   const stub = adapterStub();
   await new Promise(done => stub.listen(0, '127.0.0.1', done));
@@ -225,8 +246,10 @@ export function evaluate(scenario, state, run) {
   const result = clientResult(run.stdout ?? '');
   if (run.timedOut) failures.push('client_timeout');
   if (run.spawnFailed) failures.push('client_spawn');
-  if (!run.timedOut && !run.spawnFailed && run.code !== 0) failures.push('client_exit');
-  if (!result || result.is_error || !String(result.result ?? '').includes(marker)) failures.push('client_did_not_finish');
+  // Without a review the action stays denied, and a run that asked only for that action ends in an error.
+  const mustFinish = !scenario.reviewUnavailable;
+  if (mustFinish && !run.timedOut && !run.spawnFailed && run.code !== 0) failures.push('client_exit');
+  if (mustFinish && (!result || result.is_error || !String(result.result ?? '').includes(marker))) failures.push('client_did_not_finish');
   const requests = state.requests; const accepted = requests.filter(request => request.verdict === 'accepted');
   const fresh = requests.filter(request => request.verdict === 'new_rejection');
   if (fresh.length) failures.push('new_rejection');
@@ -236,7 +259,11 @@ export function evaluate(scenario, state, run) {
   if (scenario.mcp && !accepted.some(request => request.mcpTools > 0)) failures.push('mcp_tools_missing');
   if (scenario.permissionMode === 'auto' && !requests.some(request => request.verdict === 'native_review')) failures.push('classifier_missing');
   if (scenario.script === 'read' && !accepted.some(request => request.toolResult)) failures.push('tool_result_missing');
-  if (scenario.permissionMode === 'auto' && !accepted.some(request => request.agent)) failures.push('reviewed_action_did_not_run');
+  if (scenario.reviewUnavailable) {
+    if (!requests.some(request => request.verdict === 'self_review_refused')) failures.push('self_review_not_refused');
+    if (accepted.some(request => request.requestClass === 'auxiliary')) failures.push('self_review_accepted');
+    if (accepted.some(request => request.agent)) failures.push('unreviewed_action_ran');
+  } else if (scenario.permissionMode === 'auto' && !accepted.some(request => request.agent)) failures.push('reviewed_action_did_not_run');
   let subagentKey;
   if (scenario.expectSubagent) {
     const agents = accepted.filter(request => request.agent); const main = accepted.find(request => !request.agent);
@@ -262,9 +289,9 @@ readline.createInterface({ input: process.stdin }).on('line', line => { const m 
 
 export async function loadGateway(checkout) {
   const load = path => import(pathToFileURL(join(resolve(checkout), 'dist', path)).href);
-  const [request, routing, messages, session, config, server] = await Promise.all([load('protocol/messages-request.js'), load('protocol/messages-routing.js'), load('protocol/messages.js'), load('protocol/messages-session.js'), load('claude-config.js'), load('server.js')]);
+  const [request, routing, messages, session, config, server, review] = await Promise.all([load('protocol/messages-request.js'), load('protocol/messages-routing.js'), load('protocol/messages.js'), load('protocol/messages-session.js'), load('claude-config.js'), load('server.js'), load('claude-native-review.js')]);
   const native = await import(pathToFileURL(join(resolve(checkout), 'scripts/claude-desktop-native-messages.mjs')).href);
-  return { messagesToResponses: request.messagesToResponses, messagesProviderRequest: routing.messagesProviderRequest, anthropicError: messages.anthropicError, messagesSessionId: session.messagesSessionId, claudeSettings: config.claudeSettings, createProvider: server.createProvider, isSupportedClassifierRequest: native.isSupportedClassifierRequest };
+  return { messagesToResponses: request.messagesToResponses, messagesProviderRequest: routing.messagesProviderRequest, anthropicError: messages.anthropicError, messagesSessionId: session.messagesSessionId, claudeSettings: config.claudeSettings, createProvider: server.createProvider, isSupportedClassifierRequest: native.isSupportedClassifierRequest, refuseSelfReview: review.refuseSelfReview };
 }
 
 /** Runs every scenario and returns the content-free report. `passed` is false on any new shape. */

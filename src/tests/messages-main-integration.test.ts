@@ -137,6 +137,23 @@ test("a classifier request with no Claude route stays refused and never reaches 
   } finally { await gateway.close(); }
 });
 
+test("when no Claude review is available, the conversation's own model never answers for it", async () => {
+  const seen: string[] = [];
+  const gateway = await fixture({ async *infer() { seen.push("call"); yield { type: "text", text: "<severity>0</severity>" }; yield { type: "done", usage }; } });
+  try {
+    // Claude Code 2.1.358's fallback. It carries nothing a Codex route would refuse, so only the explicit rule stops it.
+    const review = { model: "alias", max_tokens: 2112, system: [{ type: "text", text: "You are a security monitor for autonomous AI coding agents." }], messages: [{ role: "user", content: "<transcript>" }] };
+    const refused = await gateway.post(review, { "x-claude-code-request-class": "auxiliary" });
+    assert.equal(refused.status, 400);
+    assert.match((await refused.json() as { error: { message: string } }).error.message, /Connect a Claude subscription to GateFox/);
+    assert.deepEqual(seen, []);
+    const title = await gateway.post({ ...review, system: "Write a short title" }, { "x-claude-code-request-class": "auxiliary" });
+    assert.equal(title.status, 200, "other side requests still run");
+    await title.text();
+    assert.deepEqual(seen, ["call"]);
+  } finally { await gateway.close(); }
+});
+
 test("a backend with native review off refuses the classifier, so Desktop's frontend keeps its explicit settings", async () => {
   const directory = await mkdtemp(join(tmpdir(), "gateway-native-review-"));
   const config: GatewayConfig = { version: 1, port: 0, stateDirectory: directory, maxConcurrent: 1, providers: [{ id: "claude", type: "claude-subscription", models: { "claude/sonnet": "claude-sonnet-5" } }] };
