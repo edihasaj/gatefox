@@ -9,6 +9,8 @@ import { deepSeekReasoningInput } from "../providers/deepseek-reasoning.js";
 import { isDeepSeekApi } from "../providers/api-routing.js";
 import { ResponsesAPI } from "../providers/responses-api.js";
 import { MessagesWriter } from "../protocol/messages.js";
+import { ResponsesWriter } from "../protocol/responses.js";
+import { restoreReasoning, wrapReasoning } from "../protocol/reasoning-state.js";
 import { startGateway } from "../server.js";
 
 const env = "GATEWAY_DEEPSEEK_FIXTURE";
@@ -221,5 +223,55 @@ test("streamed thinking is shown once, and a hidden summary stays hidden while t
   assert.deepEqual(visible.shown, ["private thought"]);
   assert.deepEqual(visible.item.summary, [{ type: "summary_text", text: "private thought" }]);
   assert.deepEqual(hidden.shown, []); assert.deepEqual(hidden.item.summary, []);
-  assert.equal(hidden.item.encrypted_content, "private thought");
+  assert.equal(hidden.item.encrypted_content, "text:private thought");
+});
+
+test("a chat that moves to another route never carries DeepSeek's thoughts as text", () => {
+  const home = "a".repeat(64); const other = "b".repeat(64);
+  const sealed = wrapReasoning({ type: "reasoning", id: "rs_1", summary: [{ type: "summary_text", text: "private thought" }], encrypted_content: "text:private thought" }, home);
+  const user = { type: "message", role: "user", content: "go" }; const request = { model: "m", input: [user, sealed] } as never;
+  assert.deepEqual(restoreReasoning(request, other).input, [user]);
+  assert.deepEqual(restoreReasoning(request, other, { preserveSummaries: true }).input, [user]);
+  assert.equal(((restoreReasoning(request, home).input as unknown[])[1] as Record<string, unknown>).encrypted_content, "text:private thought");
+  // Any other provider's public summary keeps its present behavior.
+  const opaque = wrapReasoning({ type: "reasoning", id: "rs_2", summary: [{ type: "summary_text", text: "public" }], encrypted_content: "opaque" }, home);
+  assert.deepEqual(restoreReasoning({ model: "m", input: [opaque] } as never, other).input, [{ type: "message", role: "assistant", content: "public" }]);
+});
+
+test("an empty thought is still a returned thought, so thinking stays on", async t => {
+  const previous = process.env[env]; process.env[env] = "fixture-only";
+  t.after(() => { if (previous === undefined) delete process.env[env]; else process.env[env] = previous; });
+  for (const content of [[], [{ type: "reasoning_text", text: "" }]]) {
+    const bodies: Array<Record<string, unknown>> = []; const empty = { ...reasoning, content };
+    const mock = t.mock.method(globalThis, "fetch", async (_input: unknown, init?: RequestInit) => { bodies.push(JSON.parse(String(init?.body)));
+      return bodies.length > 1 ? textReply() : sse([{ type: "response.output_item.done", item: empty }, { type: "response.output_item.done", item: call }, { type: "response.completed", response: { status: "completed", output: [empty, call] } }]); });
+    const provider = new ResponsesAPI(config()); let state: Record<string, unknown> | undefined;
+    for await (const event of provider.infer({ model: "deepseek-flash", tools: tools as never, input: "go" }, new AbortController().signal)) if (event.type === "reasoning-state") state = event.item;
+    const input = [{ type: "message", role: "user", content: "go" }, state, call, { type: "function_call_output", call_id: "call_1", output: "ok" }];
+    for await (const _ of provider.infer({ model: "deepseek-flash", tools: tools as never, reasoning: { effort: "high" }, input: input as never }, new AbortController().signal)) { /* drain */ }
+    assert.equal((bodies[1].reasoning as Record<string, unknown>).effort, "high");
+    assert.deepEqual((bodies[1].input as unknown[])[1], { type: "reasoning", content: [{ type: "reasoning_text", text: "" }] });
+    mock.mock.restore();
+  }
+});
+
+test("reasoning reaches a streaming client before the tool call, once, in both protocols", () => {
+  const item = { type: "reasoning", id: "rs_1", summary: [{ type: "summary_text", text: "private thought" }], encrypted_content: "gws1:x:sealed" };
+  const events = [
+    { type: "reasoning-state", deepseekReasoning: true, item: { type: "reasoning", id: "rs_1", summary: [] } },
+    { type: "reasoning", id: "rs_1", summaryIndex: 0, text: "private thought" },
+    { type: "reasoning-state", deepseekReasoning: true, item },
+    { type: "tool", call: { id: "call_1", type: "function", responseTool: { type: "function", name: "lookup" }, function: { name: "lookup", arguments: "{}" } } },
+    { type: "reasoning-state", deepseekReasoning: true, item },
+    { type: "done", usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } },
+  ];
+  const frames: Array<Record<string, unknown>> = [];
+  const responses = new ResponsesWriter("m", frame => frames.push(frame as never)); responses.begin(); for (const event of events) responses.accept(event as never);
+  const done = frames.filter(frame => frame.type === "response.output_item.done").map(frame => frame.item as Record<string, unknown>);
+  assert.deepEqual(done.map(entry => entry.type), ["reasoning", "function_call"]);
+  assert.equal(done[0].encrypted_content, "gws1:x:sealed"); assert.deepEqual(done[0].summary, item.summary);
+  frames.length = 0;
+  const messages = new MessagesWriter("m", frame => frames.push(frame as never)); messages.begin(); for (const event of events) messages.accept(event as never);
+  assert.deepEqual(frames.filter(frame => frame.type === "content_block_start").map(frame => [frame.index, (frame.content_block as Record<string, unknown>).type]), [[0, "redacted_thinking"], [1, "tool_use"]]);
+  assert.equal(frames.filter(frame => frame.type === "content_block_stop").length, 2);
 });

@@ -99,7 +99,7 @@ enum ProviderChoice: String, CaseIterable, Identifiable {
     }
     /** DeepSeek's connection starts on Flash. Pricier models stay available but need a deliberate choice. */
     static func startsSelected(_ modelID: String, endpoint: String?) -> Bool {
-        endpoint != ProviderChoice.deepSeek.defaultEndpoint || modelID == "deepseek-flash"
+        endpoint.flatMap(URL.init(string:))?.host?.lowercased() != "api.deepseek.com" || modelID == "deepseek-flash"
     }
     var supportsAPIFormat: Bool { self == .openCodeConsole || self == .openCodeGo }
     func effectiveBackendType(for apiFormat: APIFormat = .responses) -> String {

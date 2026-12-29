@@ -30,6 +30,8 @@ final class ProviderChoiceTests: XCTestCase {
         XCTAssertEqual(ProviderChoice.deepSeek.defaultEndpoint, "https://api.deepseek.com")
         XCTAssertTrue(ProviderChoice.startsSelected("deepseek-flash", endpoint: "https://api.deepseek.com"))
         XCTAssertFalse(ProviderChoice.startsSelected("deepseek-v4-pro", endpoint: "https://api.deepseek.com"))
+        XCTAssertFalse(ProviderChoice.startsSelected("deepseek-v4-pro", endpoint: "https://api.deepseek.com/v1"))
+        XCTAssertTrue(ProviderChoice.startsSelected("any-model", endpoint: nil))
         XCTAssertTrue(ProviderChoice.startsSelected("any-model", endpoint: "https://openrouter.ai/api/v1"))
     }
 

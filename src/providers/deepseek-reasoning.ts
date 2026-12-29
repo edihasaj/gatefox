@@ -1,3 +1,4 @@
+import { readableReasoningPrefix } from "../protocol/reasoning-state.js";
 import type { ResponsesInputItem, ResponsesRequest } from "../protocol/types.js";
 
 type Item = Record<string, unknown>;
@@ -12,32 +13,27 @@ function reasoningText(item: Item): string | undefined {
     if (value.type !== "reasoning_text" || typeof value.text !== "string") return;
     parts.push(value.text);
   }
-  return parts.length ? parts.join("") : undefined;
+  return parts.join("");
 }
 
-/** Seal a completed reasoning item for the gateway: the text goes into `encrypted_content` (the server wraps it), never into raw `content`. */
-export function sealDeepSeekReasoningItem(item: Item, hideSummary: boolean): Item {
-  const text = reasoningText(item);
-  if (text === undefined) return item;
+/** The client's view of a reasoning item. Once it is complete, its text travels in `encrypted_content` (the server wraps it), never in raw `content`. */
+export function sealDeepSeekReasoningItem(item: Item, hideSummary: boolean, complete: boolean): Item {
+  const text = complete ? reasoningText(item) ?? "" : undefined;
   return {
     type: "reasoning",
     ...(typeof item.id === "string" && item.id ? { id: item.id } : {}),
-    summary: hideSummary ? [] : [{ type: "summary_text", text }],
-    encrypted_content: text,
+    summary: hideSummary || !text ? [] : [{ type: "summary_text", text }],
+    ...(text === undefined ? {} : { encrypted_content: readableReasoningPrefix + text }),
   };
 }
 
-/**
- * Restore reasoning for a DeepSeek request. Only gateway-unsealed `encrypted_content` (the server
- * unwraps `gws1:` values for this route) becomes `reasoning_text`; anything else, including a seal
- * for another route, is dropped so foreign state never reaches DeepSeek.
- */
+/** Only state this route sealed (the server unwrapped it) becomes `reasoning_text`; any other reasoning item is dropped. */
 export function deepSeekReasoningInput(input: readonly ResponsesInputItem[]): ResponsesInputItem[] {
   return input.flatMap((item): ResponsesInputItem[] => {
     if (item.type !== "reasoning") return [item];
     const encrypted = (item as Item).encrypted_content;
-    if (typeof encrypted === "string" && encrypted && !encrypted.startsWith("gws1:")) {
-      return [{ type: "reasoning", content: [{ type: "reasoning_text", text: encrypted }] } as ResponsesInputItem];
+    if (typeof encrypted === "string" && encrypted.startsWith(readableReasoningPrefix)) {
+      return [{ type: "reasoning", content: [{ type: "reasoning_text", text: encrypted.slice(readableReasoningPrefix.length) }] } as ResponsesInputItem];
     }
     return [];
   });
@@ -45,7 +41,7 @@ export function deepSeekReasoningInput(input: readonly ResponsesInputItem[]): Re
 
 function isAssistantItem(item: Item): boolean {
   return item.type === "function_call" || item.type === "custom_tool_call" || item.type === "reasoning"
-    || (item.type === "message" && item.role === "assistant");
+    || ((item.type === "message" || item.type === undefined) && item.role === "assistant");
 }
 
 /** True when a previous assistant turn (a consecutive run of assistant items) lacks reasoning content. */

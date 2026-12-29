@@ -92,12 +92,12 @@ stores none of it:
    visible thinking.
 2. The client returns it with the next request, also after a GateFox restart.
 3. GateFox sends it to DeepSeek as `reasoning_text`. Reasoning marked for another
-   route is never sent.
+   route is never sent, not even as visible text.
 
 When an earlier turn has no DeepSeek reasoning, for example because another model
 answered it, GateFox sets `reasoning.effort` to `none` rather than let the request
 fail. The turns that follow then have no reasoning either, so thinking stays off
-for the rest of that chat; start a new chat to use it. Requests without tools keep
+until the client compacts the chat or you start a new one. Requests without tools keep
 their effort. Each case records a `reasoning_replay_miss` event with only the
 provider ID.
 

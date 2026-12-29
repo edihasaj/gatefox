@@ -368,7 +368,7 @@ export class ResponsesAPI implements Provider {
         }
         return tool(item, snapshot);
       }
-      if (item.type === "reasoning") return [{ type: "reasoning-state", ...(deepseek ? { deepseekReasoning: true as const, item: sealDeepSeekReasoningItem(item, hideSummary) } : { item: hideSummary ? { ...item, summary: [] } : item }) }];
+      if (item.type === "reasoning") return [{ type: "reasoning-state", ...(deepseek ? { deepseekReasoning: true as const, item: sealDeepSeekReasoningItem(item, hideSummary, true) } : { item: hideSummary ? { ...item, summary: [] } : item }) }];
       throw new ProviderError("invalid_output", "Provider returned unsupported response output");
     };
     try { for await (const event of readEvents(response.body)) {
@@ -379,7 +379,7 @@ export class ResponsesAPI implements Provider {
       if (event.type === "response.output_item.added") {
         const item = functionTools?.restoreItem(event.item as Record<string, unknown>) || event.item as Record<string, unknown>;
         if (item?.type === "message") output.added(item);
-        if (item?.type === "reasoning") yield deepseek ? { type: "reasoning-state", deepseekReasoning: true, item: sealDeepSeekReasoningItem(item, hideSummary) } : { type: "reasoning-state", item: hideSummary ? { ...item, summary: [] } : item };
+        if (item?.type === "reasoning") yield deepseek ? { type: "reasoning-state", deepseekReasoning: true, item: sealDeepSeekReasoningItem(item, hideSummary, false) } : { type: "reasoning-state", item: hideSummary ? { ...item, summary: [] } : item };
         // Encryption metadata is an explicit transport fact. Record it at the
         // first output boundary so a later done item or final snapshot cannot
         // replace it with plaintext (or different opaque state). Ordinary early
