@@ -4,7 +4,7 @@ import { agentMessageInput, declaredResponsesTools, normalizeResponsesTools, sea
 import { BridgeCallError, bridgeToolSearch, bridgedSearchCall, missingTools } from "../protocol/tool-search-bridge.js";
 import { readEvents } from "../protocol/sse.js";
 import type { ResponsesInputItem, ResponsesNamespaceTool, ResponsesRequest, ResponsesTool, ResponsesToolSearchTool, InferenceEvent, ResponseToolIdentity, Usage } from "../protocol/types.js";
-import { ProviderError, providerConversationId, type InferenceContext, type Provider, type ProviderStreamDiagnostic } from "./provider.js";
+import { ProviderError, outputLimitClient, providerConversationId, type InferenceContext, type Provider, type ProviderStreamDiagnostic } from "./provider.js";
 import { observeResponsesStream, responsesEOFError, responsesHttpError, responsesStreamError } from "./responses-errors.js";
 import { publicServiceTier } from "../protocol/types.js";
 import { setTimeout as delay } from "node:timers/promises";
@@ -400,7 +400,7 @@ export class ResponsesAPI implements Provider {
         cacheWriteTokens: completed.usage.input_tokens_details?.cache_creation_tokens });
       if (completed?.usage && (terminal || event.type === "response.failed")) cacheTrace?.record(completed.usage);
       const interrupted = event.type === "response.incomplete" && completed?.incomplete_details?.reason === "interrupted";
-      const capped = context.clientProtocol === "messages" && event.type === "response.incomplete" && completed?.incomplete_details?.reason === "max_output_tokens";
+      const capped = outputLimitClient(context) && event.type === "response.incomplete" && completed?.incomplete_details?.reason === "max_output_tokens";
       if (event.type === "error" || event.type === "response.failed" || (event.type === "response.incomplete" && !interrupted && !capped)) throw responsesStreamError(event, response.headers.get("x-request-id") || undefined);
       if (terminal) {
         if (!completed || typeof completed !== "object" || Array.isArray(completed)) throw new ProviderError("invalid_output", "Provider returned invalid response completion metadata");

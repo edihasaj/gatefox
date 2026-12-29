@@ -11,20 +11,19 @@ import { AnthropicAPI } from "./providers/anthropic-api.js";
 import { ChatCompletionsAPI } from "./providers/chat-completions-api.js";
 import { cacheGuardedInference } from "./cache-guarded-inference.js";
 import { ProviderError, inferenceContext, maxTurnStateLength, type InferenceContext, type Provider } from "./providers/provider.js";
-import { ResponsesWriter } from "./protocol/responses.js";
-import { MessagesWriter, anthropicError } from "./protocol/messages.js";
-import { messagesToResponses } from "./protocol/messages-request.js";
+import { clientProtocolOf, createWriter, errorBody, failWriter, providerRequestFor, streamFrame, translateRequest, type ErrorStyle, type IngressWriter } from "./protocol/ingress.js";
+import { chatCompletionsIncludeUsage } from "./protocol/chat-completions-request.js";
+import { modelById, openAIModelList } from "./openai-models.js";
 import { messagesAgentId, messagesRequestKind } from "./protocol/messages-session.js";
 import { nativeReviewTarget, nativeReviewUsage, nativeRuntimeModule, serveNativeReview } from "./claude-native-review.js";
 import { claudeDirectModelDetail, claudeDirectModelList, claudeDirectRequest, claudeDirectSurface, optionalToolsRuntime, restoreOptionalToolCall, type OptionalToolsRuntime } from "./claude-direct.js";
-import { messagesProviderRequest } from "./protocol/messages-routing.js";
 import { responsesToChatRequest } from "./protocol/request.js";
 import { reportDroppedSearch } from "./protocol/tool-search-bridge.js";
 import { stripOpenAIInternal } from "./protocol/openai-internal.js";
 import type { InferenceEvent, ResponsesRequest, Usage, UsageAccounting } from "./protocol/types.js";
 import { modelCatalog } from "./catalog.js";
 import { reasoningScope, restoreReasoning, wrapReasoning } from "./protocol/reasoning-state.js";
-import { classifyProviderFailure, providerFailureDiagnostic, providerFailureStatus, streamFailureCode, translationFailureFields, unsupportedCompactionFailure } from "./provider-failure.js";
+import { classifyProviderFailure, providerFailureDiagnostic, providerFailureStatus, translationFailureFields, unsupportedCompactionFailure } from "./provider-failure.js";
 import { AdmissionRegistry } from "./admission-registry.js";
 import { UpstreamCapacityWatcher } from "./upstream-capacity.js";
 import type { AdmissionGate } from "./admission.js";
@@ -165,15 +164,18 @@ export async function createGatewayHandler(config: GatewayConfig, factory = crea
     res.once("finish", release); res.once("close", release);
     const path = requestPath(req.url);
     if (path === undefined) { send(res, 400, { error: { code: "invalid_request", message: "Request target is not valid" } }); return; }
-    const messagesProtocol = path === "/v1/messages" || path === "/v1/messages/count_tokens";
+    const clientProtocol = clientProtocolOf(path);
+    const messagesProtocol = clientProtocol === "messages"; const chatProtocol = clientProtocol === "chat";
     const countTokens = path === "/v1/messages/count_tokens";
-    // An Anthropic client reads the model list in its own shape. Its version header, or its key header, tells it from the
-    // OpenAI-style clients that have always read `/v1/models` here; one model by ID is an Anthropic-only endpoint.
+    // An Anthropic client reads the model list in its own shape: its version or key header tells it from the OpenAI-style clients.
+    // Without those headers, one model by ID is the OpenAI object.
     const modelDetail = req.method === "GET" && path.startsWith("/v1/models/");
-    const anthropicModels = modelDetail || (req.method === "GET" && path === "/v1/models" && (req.headers["anthropic-version"] !== undefined || req.headers["x-api-key"] !== undefined));
+    const anthropicHeaders = req.headers["anthropic-version"] !== undefined || req.headers["x-api-key"] !== undefined;
+    const anthropicModels = (modelDetail || (req.method === "GET" && path === "/v1/models")) && anthropicHeaders;
+    const openAIModel = modelDetail && !anthropicHeaders;
     const anthropicClient = messagesProtocol || anthropicModels;
-    const fail = (status: number, code: string, message: string, contextTokens?: { used: number; maximum: number }) => send(res, status,
-      anthropicClient ? { ...anthropicError(code, message, status, contextTokens), request_id: requestId } : { error: { code, message } });
+    const errorStyle: ErrorStyle = anthropicClient ? "anthropic" : chatProtocol || openAIModel ? "openai" : "gateway";
+    const fail = (status: number, code: string, message: string, contextTokens?: { used: number; maximum: number }) => send(res, status, errorBody(errorStyle, code, message, status, requestId, contextTokens));
     const requestId = randomUUID(); res.setHeader("X-Request-Id", requestId);
     if (anthropicClient) res.setHeader("request-id", requestId);
     if (req.method === "GET" && path === "/health") {
@@ -190,7 +192,7 @@ export async function createGatewayHandler(config: GatewayConfig, factory = crea
     if (path === claudeRecoveryPath) { await serveClaudeRecovery(req, res); return; }
     // Node versions that hand an upgrade to the request handler instead of the "upgrade" listener get the same refusal.
     if (path === "/v1/responses" && isUpgradeRequest(req.headers)) { sendUpgradeRefusal(res); return; }
-    if (draining && req.method === "POST" && (path === "/v1/responses" || messagesProtocol)) { res.setHeader("Retry-After", "1"); fail(503, "upstream_unavailable", "Gateway is restarting; retry shortly"); return; }
+    if (draining && req.method === "POST" && (path === "/v1/responses" || messagesProtocol || chatProtocol)) { res.setHeader("Retry-After", "1"); fail(503, "upstream_unavailable", "Gateway is restarting; retry shortly"); return; }
     let state: Awaited<ReturnType<typeof snapshot>>;
     try { state = await snapshot(); }
     catch { fail(503, "configuration_error", "Gateway configuration is invalid; fix it before retrying"); return; }
@@ -210,14 +212,15 @@ export async function createGatewayHandler(config: GatewayConfig, factory = crea
         if (model) send(res, 200, model); else fail(404, "model_not_found", "Unknown model");
       } finally { state.release(); } return;
     }
-    if (req.method === "GET" && path === "/v1/models") { try { const hidden = pickerHiddenAliases(state.config); send(res, 200, { object: "list", data: [...state.routes].filter(([id]) => !hidden.has(id)).map(([id, route]) => ({ id, object: "model", owned_by: route.id })) }); } finally { state.release(); } return; }
+    if (openAIModel) { try { const model = modelById(state.config, state.routes, path.slice("/v1/models/".length)); if (model) send(res, 200, model); else fail(404, "model_not_found", "Unknown model"); } finally { state.release(); } return; }
+    if (req.method === "GET" && path === "/v1/models") { try { send(res, 200, openAIModelList(state.config, state.routes, pickerHiddenAliases(state.config))); } finally { state.release(); } return; }
     if (req.method === "GET" && path === "/v1/model-catalog") { try { const reviewing = await advertisedReviewers(state.config); send(res, 200, { ...modelCatalog(state.config), ...(reviewing.length ? { auto_review: { models: reviewing } } : {}) }); } finally { state.release(); } return; }
     if (req.method === "GET" && path === "/v1/provider-usage") { try { res.setHeader("Cache-Control", "no-store"); send(res, 200, { data: providerUsage.snapshot(state.config.providers) }); } finally { state.release(); } return; }
     if (req.method === "GET" && path === availabilityPath) {
       try { const config = state.config; await serveAvailability(req, res, availability, config, providerLoad(config), providerUsage.snapshot(config.providers), pickerHiddenAliases(config)); }
       finally { state.release(); } return;
     }
-    if (req.method !== "POST" || (path !== "/v1/responses" && !messagesProtocol)) { try { fail(404, "not_found", "Unknown endpoint"); } finally { state.release(); } return; }
+    if (req.method !== "POST" || (path !== "/v1/responses" && !messagesProtocol && !chatProtocol)) { try { fail(404, "not_found", "Unknown endpoint"); } finally { state.release(); } return; }
     // Over capacity every inference request gets a retryable 429 before its body is read, so an overload never buffers bodies. A remote
     // compaction refused this way is retried and gets its final refusal once a slot is free.
     const maximumActive = admissions.maximumActive(state.config);
@@ -225,7 +228,7 @@ export async function createGatewayHandler(config: GatewayConfig, factory = crea
     const releaseSnapshot = state.release;
     const controller = new AbortController();
     let releaseAdmission: (() => void) | undefined; let admission: AdmissionGate | undefined;
-    let writer: ResponsesWriter | MessagesWriter | undefined; let open: ((turnState?: string) => void) | undefined;
+    let writer: IngressWriter | undefined; let open: ((turnState?: string) => void) | undefined;
     let heartbeat: NodeJS.Timeout | undefined; let headWait: NodeJS.Timeout | undefined; let abortCause: AbortCause | undefined;
     active.set(controller, cause => { abortCause ||= cause; clearInterval(heartbeat); controller.abort(); });
     // A request is recorded once, whichever of its end and a process exit gets there first.
@@ -237,7 +240,7 @@ export async function createGatewayHandler(config: GatewayConfig, factory = crea
     let admittedAt = 0; let firstEventAt = 0; let events = 0; let tools = 0; let droppedControlItems = 0; let contextOutputs = 0; let usage: Usage | undefined; let accounting: UsageAccounting | undefined; let responseId: string | undefined; let turnStateReturned = false;
     const outcome = () => { const routing = context ?? inferenceContext(req.headers); return { requestId, provider: providerId, model, durationMs: Date.now() - startedAt, queueMs: admittedAt ? admittedAt - startedAt : undefined,
       autoReview: model !== undefined && isAutoReviewModel(model) ? true : undefined, requestedModel,
-      clientProtocol: messagesProtocol ? "messages" : "responses",
+      clientProtocol,
       firstEventMs: firstEventAt ? firstEventAt - (admittedAt || startedAt) : undefined, events, toolCalls: tools, inputTokens: usage?.input_tokens,
       cachedTokens: usage?.input_tokens_details?.cached_tokens, outputTokens: usage?.output_tokens,
       providerType, cacheWriteTokens: accounting?.cacheWriteTokens ?? usage?.input_tokens_details?.cache_creation_tokens, reasoningTokens: accounting?.reasoningTokens, nanoAiu: accounting?.nanoAiu, nanoAiuStatus: accounting?.nanoAiuStatus, initiator: accounting?.initiator, session: !!routing.sessionId, turnStateEchoed: !!routing.turnState, turnStateReturned, droppedControlItems: droppedControlItems || undefined, contextOutputs: contextOutputs || undefined }; };
@@ -322,12 +325,12 @@ export async function createGatewayHandler(config: GatewayConfig, factory = crea
         }
         telemetry("claude_direct_route", { alias: direct.route.upstream, variant: direct.route.reasoningEffort !== undefined || direct.route.serviceTier !== undefined });
       }
-      const translated = messagesProtocol ? messagesToResponses(wire, { countTokens, agentId: messagesAgentId(req.headers) }) : wire;
+      const translated = translateRequest(clientProtocol, wire, { countTokens, agentId: messagesAgentId(req.headers) });
       // Internal wire fields and control items go once, here, whichever protocol the request arrived in.
       const internal = stripOpenAIInternal(translated); const request = internal.request; droppedControlItems = internal.droppedControlItems; contextOutputs = internal.contextOutputs;
       const claudeCodeKind = messagesProtocol ? messagesRequestKind(req.headers) : undefined;
       context = { ...inferenceContext(req.headers, request), ...(claudeCodeKind ? { requestKind: claudeCodeKind } : {}), ...(messagesProtocol ? { clientProtocol: "messages" as const,
-        ...((wire.thinking as { type?: string } | undefined)?.type === "adaptive" ? { adaptiveThinking: true } : {}) } : {}) };
+        ...((wire.thinking as { type?: string } | undefined)?.type === "adaptive" ? { adaptiveThinking: true } : {}) } : chatProtocol ? { clientProtocol: "chat" as const } : {}) };
       // Sub-agents that Codex spawns from a gateway chat inherit the gateway provider
       // but take a bare model name from the user's agent roles. Serve that same model
       // through its vendor's subscription route when exactly one alias matches.
@@ -359,20 +362,19 @@ export async function createGatewayHandler(config: GatewayConfig, factory = crea
         throw new ProviderError("unsupported_protocol", "Exact token counting is unavailable for this gateway; use the client's local token estimate", 501);
       }
       const selectedRequest = managedReasoningRequest(request, managed?.reasoningEffort);
-      const providerRequest = messagesProtocol ? messagesProviderRequest(selectedRequest, route.type) : selectedRequest;
-      if (messagesProtocol && ["codex-subscription", "claude-subscription", "copilot-subscription"].includes(route.type)) res.setHeader("X-Gateway-Output-Limit", "provider-managed");
+      const routed = providerRequestFor(clientProtocol, selectedRequest, route.type);
+      for (const [name, value] of Object.entries(routed.headers)) res.setHeader(name, value);
+      const providerRequest = routed.request;
       // Compaction is refused for good below, whatever the queue holds, so a full queue cannot turn it into a retryable 429.
       if (!internal.unsupportedCompaction) admission.check();
       const streaming = request.stream === true;
       let lastEventAt = Date.now(); let opened = false;
       // A marked id lets a spend tool match this request to the client's own record of the response.
-      responseId = usageLedgerMarks(route.type) ? gatewayMarkedId(messagesProtocol ? "messages" : "responses", requestId) : undefined;
-      const Writer = messagesProtocol ? MessagesWriter : ResponsesWriter;
-      const output = writer = new Writer(exposedModel ?? request.model, event => { if (streaming && !res.destroyed) {
+      responseId = usageLedgerMarks(route.type) && !chatProtocol ? gatewayMarkedId(messagesProtocol ? "messages" : "responses", requestId) : undefined;
+      const output = writer = createWriter(clientProtocol, exposedModel ?? request.model, event => { if (streaming && !res.destroyed) {
         lastEventAt = Date.now();
-        const frame = messagesProtocol && event.type === "error" ? { ...event, request_id: requestId } : event;
-        res.write(`event: ${event.type}\ndata: ${JSON.stringify(frame)}\n\n`);
-      } }, responseId ? { id: responseId } : {});
+        res.write(streamFrame(clientProtocol, event, requestId));
+      } }, { id: responseId, includeUsage: chatProtocol && chatCompletionsIncludeUsage(wire) });
       open = turnState => {
         if (opened) return; opened = true; clearTimeout(headWait);
         if (sendableTurnState(turnState) && !res.headersSent) { res.setHeader("X-Codex-Turn-State", turnState); turnStateReturned = true; }
@@ -454,8 +456,7 @@ export async function createGatewayHandler(config: GatewayConfig, factory = crea
       if (!res.destroyed) {
         if (res.writableNeedDrain && controller.signal.aborted) res.destroy();
         else if (res.headersSent && writer) {
-          if (writer instanceof MessagesWriter) writer.fail(known.code, known.message, providerFailureStatus(known), known.upstream?.contextTokens);
-          else writer.fail(streamFailureCode(known), known.message);
+          failWriter(writer, known);
           if (res.writableNeedDrain) await waitForDrain(res, controller.signal);
           if (!res.destroyed) { if (controller.signal.aborted && res.writableNeedDrain) res.destroy(); else res.end(); }
         }

@@ -7,8 +7,8 @@ read_when:
 
 # Architecture
 
-The HTTP daemon accepts authenticated OpenAI Responses and Anthropic Messages
-requests. Configuration maps each public model alias to one provider, account,
+The HTTP daemon accepts authenticated OpenAI Responses, Anthropic Messages and
+OpenAI Chat Completions requests (see [Chat Completions clients](chat-completions.md)). Configuration maps each public model alias to one provider, account,
 and upstream model, independently of the caller's wire protocol. Messages ingress
 compiles into the existing internal request contract; it does not force the
 upstream to use the Responses API. Provider adapters retain their Responses,

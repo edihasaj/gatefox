@@ -4,7 +4,7 @@ import { responsesToChatRequest } from "../protocol/request.js";
 import type { ChatToolSelection, ResponsesRequest, InferenceEvent, OpenAITool } from "../protocol/types.js";
 import { openCopilot } from "./copilot-client.js";
 import { record } from "./copilot-rpc.js";
-import { ProviderError, providerConversationId, type InferenceContext, type Provider } from "./provider.js";
+import { ProviderError, providerConversationId, type InferenceContext, type Provider, ownsConversationHistory } from "./provider.js";
 import { imageConversation } from "../protocol/images.js";
 import { CopilotTurn } from "./copilot-turn.js";
 import { sessionLimits } from "./copilot-live-session.js";
@@ -90,8 +90,7 @@ export function retireUnconfiguredCopilotScopes(providers: ProviderConfig[]): vo
 export function copilotLiveInput(config: ProviderConfig, run: CopilotRun, threadId: string): CopilotLiveInput {
   const { request, context, tools, native, choice, effort, summary, conversation, images, leading, create } = run;
   return { scope: copilotScope(config), threadId, windowId: context.windowId, model: request.model, effort, fingerprint: sessionFingerprint(create), create,
-    callerHistoryReplacement: context.clientProtocol === "messages" && !context.threadId && !!context.sessionId
-      && (request.client_metadata as { session_id?: unknown } | undefined)?.session_id === context.sessionId,
+    callerHistoryReplacement: ownsConversationHistory(request, context),
     config, catalog: tools, native, request, conversation, images, leading, choice,
     newTurn: () => new CopilotTurn({ model: request.model, offered: Object.values(config.models), tools, choice, summary }) };
 }

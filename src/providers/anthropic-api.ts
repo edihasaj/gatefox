@@ -2,7 +2,7 @@ import { apiCredential, type ProviderConfig } from "../config.js";
 import { responsesToChatRequest } from "../protocol/request.js";
 import { readEvents } from "../protocol/sse.js";
 import type { ResponsesRequest, InferenceEvent, Usage } from "../protocol/types.js";
-import { ProviderError, type InferenceContext, type Provider } from "./provider.js";
+import { ProviderError, outputLimitClient, type InferenceContext, type Provider } from "./provider.js";
 import { apiRoutingHeaders } from "./api-routing.js";
 import { generationOptions } from "./generation-options.js";
 import { canonicalTools } from "./tool-catalog.js";
@@ -184,7 +184,7 @@ export class AnthropicAPI implements Provider {
       else if (event.type === "message_stop") {
         if (stopReason === "model_context_window_exceeded") throw contextWindowFailure();
         const messagesClient = context.clientProtocol === "messages";
-        const capped = messagesClient && stopReason === "max_tokens";
+        const capped = outputLimitClient(context) && stopReason === "max_tokens";
         const stopped = messagesClient && stopReason === "stop_sequence";
         const complete = !!stopReason && (["end_turn", "stop_sequence", "tool_use"].includes(stopReason) || capped);
         if (!complete || blocks.size) throw new ProviderError("incomplete", "Anthropic response was incomplete, paused, or refused");
