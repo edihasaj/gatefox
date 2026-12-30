@@ -66,6 +66,10 @@ the router preserves these kwargs before enabling the option.
 
 ## DeepSeek
 
+Direct DeepSeek support is new in 2.5.8. It has been tested against a mock server only, not
+yet against the live API. If a request fails, please
+[open an issue](https://github.com/edihasaj/gatefox/issues).
+
 DeepSeek connects directly with an API key through its Responses API. Usage is
 billed to the DeepSeek balance, and the account needs credit before any request
 works. A new connection starts on `deepseek-flash`; `deepseek-v4-pro` costs more
