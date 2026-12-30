@@ -143,6 +143,15 @@ h3{font-size:15px;letter-spacing:.02em;margin:34px 0 4px;color:var(--ink)}
 .steps li::before{content:counter(step,decimal-leading-zero);font-family:"SFMono-Regular",Consolas,monospace;font-size:11px;color:var(--orange);font-weight:700;letter-spacing:.1em}
 .steps b{font-family:Baskerville,"Palatino Linotype",serif;font-weight:400;font-size:26px;line-height:1.2}
 .steps span{font-size:13px;color:var(--muted)}
+.agent-setup{max-width:740px;margin:28px 0;padding:18px 20px 20px;border:1px solid var(--line);border-left:3px solid var(--moss);border-radius:8px;background:#f1f0e6}
+.agent-setup-label{font-family:"SFMono-Regular",Consolas,monospace;font-size:10px;letter-spacing:.12em;color:var(--moss);font-weight:700}
+.agent-setup h3{margin:7px 0 2px;font-family:Baskerville,"Palatino Linotype",serif;font-size:25px;letter-spacing:-.02em;font-weight:400}
+.agent-setup p{margin:2px 0 14px;font-size:13px;color:var(--muted)}
+.agent-setup-prompt{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:11px 12px;border:1px solid var(--line);border-radius:6px;background:var(--paper)}
+.agent-setup-prompt span{font-family:"SFMono-Regular",Consolas,monospace;font-size:12px;line-height:1.6;overflow-wrap:anywhere}
+.agent-setup-copy{flex:none;padding:6px 12px;border:1px solid var(--moss);border-radius:4px;background:var(--moss);color:#fff;font-size:12px;font-weight:600;cursor:pointer}
+.agent-setup-copy:hover{background:var(--ink);border-color:var(--ink)}
+.agent-setup-copy[data-state="error"]{background:var(--orange);border-color:var(--orange)}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;margin:26px 0}
 .card{display:flex;flex-direction:column;gap:6px;padding:18px 20px;border:1px solid var(--line);border-radius:8px;background:#f1f0e6;color:var(--ink);text-decoration:none;transition:border-color .15s,transform .15s}
 .card:hover{color:var(--ink);border-color:var(--orange);transform:translateY(-2px)}
@@ -157,6 +166,7 @@ nav a.page-link{margin-top:14px;padding-top:14px;border-top:1px solid var(--line
 @media(max-width:850px){.split,.steps{grid-template-columns:1fr}
 nav a.page-link{margin-top:0;padding-top:4px;border-top:0}
 }
+@media(max-width:500px){.agent-setup{padding:16px}.agent-setup-prompt{align-items:flex-start;flex-direction:column}}
 @media(prefers-reduced-motion:reduce){.steps li{animation:none;opacity:1}
 .card{transition:none}
 }

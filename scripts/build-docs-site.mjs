@@ -353,6 +353,8 @@ export function build(out, { releaseData = readReleaseData() } = {}) {
   copyFileSync(join(root, 'scripts/site-releases.mjs'), join(out, 'release-data.js'));
   writeFileSync(join(out, 'releases.json'), JSON.stringify(releaseData, null, 2) + '\n');
   writeFileSync(join(out, 'index.html'), guideHtml(readFileSync(join(docs, 'index.html'), 'utf8'), releaseData));
+  // Preserve the plain Markdown agent setup endpoint at the site root.
+  copyFileSync(join(root, 'agent-ready.md'), join(out, 'agent-ready.md'));
   writeFileSync(join(out, 'changelog.html'), renderChangelog(releaseData));
   cpSync(join(docs, 'assets'), join(out, 'assets'), { recursive: true });
   writeFileSync(join(out, 'reference.html'), renderReference([...pages, releasePage]));

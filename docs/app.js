@@ -28,6 +28,27 @@ document.querySelectorAll('pre').forEach(pre => {
   pre.append(button);
 });
 
+document.querySelectorAll('[data-copy-target]').forEach(button => {
+  const prompt = document.getElementById(button.dataset.copyTarget);
+  if (!prompt) return;
+  button.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(prompt.textContent.trim());
+      button.textContent = 'Copied';
+      button.dataset.state = 'success';
+    } catch {
+      button.textContent = 'Select to copy';
+      button.dataset.state = 'error';
+      const range = document.createRange();
+      range.selectNodeContents(prompt);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }
+    setTimeout(() => { button.textContent = 'Copy'; delete button.dataset.state; }, 2000);
+  });
+});
+
 function filter() {
   const query = search.value.trim().toLowerCase();
   let count = 0;

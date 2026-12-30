@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { readPage, renderPage, renderRedirectPage, renderReference, siteLink, slug } from '../build-docs-site.mjs';
+import { build, readPage, renderPage, renderRedirectPage, renderReference, siteLink, slug } from '../build-docs-site.mjs';
 
 const page = (name, summary, hints = [], body = '') => readPage(name, `---\nsummary: '${summary}'\nread_when:\n${hints.map(hint => `  - ${hint}\n`).join('')}---\n\n# Title of ${name}\n${body}`);
 
@@ -69,5 +71,24 @@ test('legacy redirect pages preserve published anchors and redirect cleanly', ()
   assert.match(html, /link rel="canonical" href="https:\/\/gatefox\.dev\/ci\.html#cost-rules"/);
   for (const id of ['top', 'guide', 'ci-cost-policy', 'local-verification']) {
     assert.match(html, new RegExp(`id="${id}"`));
+  }
+});
+
+test('the built site serves the agent setup guide as plain Markdown at the root', () => {
+  const state = join(process.cwd(), '.state');
+  mkdirSync(state, { recursive: true });
+  const out = mkdtempSync(join(state, 'docs-site-agent-ready-'));
+  try {
+    build(out);
+    assert.equal(readFileSync(join(out, 'agent-ready.md'), 'utf8'), readFileSync(join(process.cwd(), 'agent-ready.md'), 'utf8'));
+    const guide = readFileSync(join(out, 'index.html'), 'utf8');
+    assert.match(guide, /Set up with your AI agent/);
+    assert.match(guide, /Set me up on GateFox: <a href="https:\/\/gatefox\.dev\/agent-ready\.md" target="_blank" rel="noopener noreferrer">https:\/\/gatefox\.dev\/agent-ready\.md<\/a>/);
+    assert.match(guide, />Copy<\/button>/);
+    assert.match(guide, /data-copy-target="agent-setup-prompt"/);
+    assert.match(readFileSync(join(out, 'app.js'), 'utf8'), /navigator\.clipboard\.writeText\(prompt\.textContent\.trim\(\)\)/);
+    assert.match(readFileSync(join(out, 'app.js'), 'utf8'), /button\.textContent = 'Copied'/);
+  } finally {
+    rmSync(out, { recursive: true, force: true });
   }
 });
