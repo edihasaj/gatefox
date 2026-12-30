@@ -18,8 +18,44 @@ Codex / Responses client -+-- gateway routing -- GPT / Claude / local API
 Claude Code / Messages ---+
 ```
 
-This ingress is tested against mock providers only. No live harness run has been
-recorded yet. Record the harness, model and result when you verify one.
+## Verified harnesses
+
+| Harness | Route and model | Result | Date |
+| --- | --- | --- | --- |
+| OpenCode 2.5.1 | Chat Completions API, a self-hosted model on vLLM | Fixed two bugs in a small project, ran its test, and answered from the same session in the next turn | 2026-12-30 |
+| OpenCode 2.5.1 | Claude subscription, `claude-haiku-5-5`, live session | The same task and result | 2026-12-30 |
+
+On both routes a plain client also got a complete reply, a stream with usage, a tool
+call, and an answer from the tool's result. Cline, Aider, Zed, Continue and Goose have
+not been run yet. Add a row with the harness, model and result when you verify one.
+
+### OpenCode
+
+Put this in `opencode.json`, and give OpenCode the client token in `GATEFOX_TOKEN`
+(`gatefox token --config PATH` prints it; see the [CLI notes](cli.md)).
+Replace the alias with one from `GET /v1/models`, in all three places.
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "gatefox/qwen/local",
+  "small_model": "gatefox/qwen/local",
+  "provider": {
+    "gatefox": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "GateFox",
+      "options": { "baseURL": "http://127.0.0.1:3457/v1", "apiKey": "{env:GATEFOX_TOKEN}" },
+      "models": {
+        "qwen/local": { "name": "Qwen", "tool_call": true, "limit": { "context": 131072, "output": 8192 } }
+      }
+    }
+  }
+}
+```
+
+OpenCode names each new chat with a side request at `low` effort. A model with no listed
+reasoning levels refuses it, and OpenCode repeats the request without an effort. This
+shows as one `request_failed` event per chat and needs no action.
 
 ## Endpoints and authentication
 

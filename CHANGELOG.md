@@ -16,7 +16,8 @@
   routes drop `temperature` and `top_p` and say so in `X-Gateway-Ignored-Parameters`.
   `GET /v1/models` adds `created` and `context_length`, and `GET /v1/models/{id}` answers OpenAI
   clients ([#82](https://github.com/edihasaj/gatefox/issues/82)). See
-  [Chat Completions clients](docs/chat-completions.md). Tested against mock providers only.
+  [Chat Completions clients](docs/chat-completions.md). OpenCode completed a real coding task
+  through a self-hosted model and through a Claude subscription.
 - DeepSeek connects directly with an API key, through its Responses API and a preset
   in the app's Add connection wizard. Its reasoning is kept across tool calls: it
   travels inside the reply, the client returns it, and GateFox stores nothing. When
