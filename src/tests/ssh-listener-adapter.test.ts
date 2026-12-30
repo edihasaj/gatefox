@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { chmod, cp, lstat, mkdir, readFile, readdir, rename, symlink, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, readFile, readdir, rename, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
@@ -10,6 +10,7 @@ import { WebSocket } from "ws";
 import { serveUnix } from "../unix-transport.js";
 import { reuseSshSocket } from "../ssh-socket.js";
 import { shimFiles } from "./shim-fixture.js";
+import { copyRuntime } from "./runtime-copy.js";
 import { shortFolder } from "./short-folder.js";
 
 /** This checkout's dist laid out as installed release `version`, so a bootstrap run from it is the installed release. */
@@ -17,7 +18,7 @@ async function installedRelease(directory: string, version: string) {
   const pkg = join(directory, "releases", version, "package");
   await mkdir(pkg, { recursive: true });
   // A real copy: releaseState() resolves symlinks, so a linked dist could never report a release directory.
-  await cp(fileURLToPath(new URL("../", import.meta.url)), join(pkg, "dist"), { recursive: true });
+  await copyRuntime(join(pkg, "dist"));
   await writeFile(join(pkg, "package.json"), JSON.stringify({ name: "@edihasaj/harness-gateway", version, type: "module" }));
   await symlink(fileURLToPath(new URL("../../node_modules", import.meta.url)), join(pkg, "node_modules"));
   const pending = join(directory, "current.pending");

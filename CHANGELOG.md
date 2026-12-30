@@ -1,15 +1,6 @@
 # Changelog
 
 ## Unreleased
-- Auto mode works again with Claude Code 2.1.332 and later. That version stopped sending a
-  stop sequence with its safety review, and GateFox refused the new form, so Claude never
-  reviewed the action. The client then asked the conversation's own model, whose request had
-  lost the stop sequence too, and Codex, Copilot, Claude subscription and Responses routes
-  answered it: the model could approve its own actions. Grok and Gemini routes did so with
-  every client version. GateFox now accepts both review forms and refuses a self-review on
-  all of these routes. The update check also runs with the review unavailable, so a change
-  like this one blocks the update. See
-  [auto mode](docs/messages.md#auto-mode).
 - A refused Messages request now says which field is the problem, why, and what to do
   instead, for example `thinking.type: GateFox cannot keep a fixed thinking budget; use
   'adaptive' with output_config.effort`. Until now almost all of them read "Messages request
@@ -48,6 +39,18 @@
   installations. Explicit application requires stopped clients and services,
   records ownership for rollback, and preserves the original storage, executor
   identity, preferences, saved chats and macOS security identities.
+
+## 2.5.7 — 2026-12-29
+
+- Auto mode works again with Claude Code 2.1.332 and later. That version stopped sending a
+  stop sequence with its safety review, and GateFox refused the new form, so Claude never
+  reviewed the action. The client then asked the conversation's own model, whose request had
+  lost the stop sequence too, and Codex, Copilot, Claude subscription and Responses routes
+  answered it: the model could approve its own actions. Grok and Gemini routes did so with
+  every client version. GateFox now accepts both review forms and refuses a self-review on
+  all of these routes. The update check also runs with the review unavailable, so a change
+  like this one blocks the update. See
+  [auto mode](docs/messages.md#auto-mode).
 
 ## 2.5.6 — 2026-12-06
 

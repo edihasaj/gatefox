@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawn, execFile } from "node:child_process";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
-import { cp, lstat, mkdir, readFile, readdir, rename, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir, rename, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -12,6 +12,7 @@ import { combinedNativeCatalog } from "../native-catalog.js";
 import { loadConfig } from "../config.js";
 import { serveUnix } from "../unix-transport.js";
 import { reuseSshSocket, type SshSocketReuse } from "../ssh-socket.js";
+import { copyRuntime } from "./runtime-copy.js";
 import { shortFolder } from "./short-folder.js";
 import { releaseState } from "../self-update.js";
 import { serveWithRecovery } from "../codex-shim.js";
@@ -165,7 +166,7 @@ async function addRelease(directory: string, version: string) {
   // could never report a release directory.
   const release = join(directory, "releases", version); const pkg = join(release, "package");
   await mkdir(pkg, { recursive: true });
-  await cp(fileURLToPath(new URL("../", import.meta.url)), join(pkg, "dist"), { recursive: true });
+  await copyRuntime(join(pkg, "dist"));
   await writeFile(join(pkg, "package.json"), JSON.stringify({ name: "@edihasaj/harness-gateway", version, type: "module" }));
   await symlink(fileURLToPath(new URL("../../node_modules", import.meta.url)), join(pkg, "node_modules"));
   return { release, cli: join(pkg, "dist", "cli.js") };
