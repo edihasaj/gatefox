@@ -1,6 +1,7 @@
 # Changelog
 
-## Unreleased
+## 2.5.8 — 2026-12-30
+
 - A refused Messages request now says which field is the problem, why, and what to do
   instead, for example `thinking.type: GateFox cannot keep a fixed thinking budget; use
   'adaptive' with output_config.effort`. Until now almost all of them read "Messages request
@@ -22,7 +23,8 @@
   in the app's Add connection wizard. Its reasoning is kept across tool calls: it
   travels inside the reply, the client returns it, and GateFox stores nothing. When
   an earlier turn came from another model, thinking is turned off instead of failing
-  the request. This has mock coverage only and has not run against the live API.
+  the request. This is new and has been tested against a mock server only, not yet
+  against the live DeepSeek API.
 - Two expected outcomes no longer reach GlitchTip as crashes. A request sent to an
   engine connection that has already closed is now recognized as an engine exit, as
   it already was for socket connections. Choosing a model that a loaded chat's older
