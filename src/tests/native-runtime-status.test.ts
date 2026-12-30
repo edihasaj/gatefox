@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test, { after, before } from "node:test";
 import { chmod, mkdir, mkdtemp, rm, stat, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { createServer } from "node:http";
 import type { Message } from "../app-server-connection.js";
 import { NativeRuntimeStatus, setNativeRuntimeRootForTests } from "../native-runtime-status.js";

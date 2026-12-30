@@ -1,12 +1,12 @@
-import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { constants } from "node:fs";
-import { mkdir, open, readFile, stat } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { mkdir, open } from "node:fs/promises";
+import { dirname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { writePrivateJson } from "./config.js";
 import { serviceStatusPath, readServicePlan, type ServiceComponent, type ServicePlan } from "./service-plan.js";
-import { startExecutionHost, type QuietWait } from "./execution-host.js";
+import { startExecutionHost } from "./execution-host.js";
 import { serviceTunnelArguments, staleForwardCleanup } from "./service-tunnel.js";
 import { telemetry } from "./telemetry.js";
 import { AttachedApps } from "./service-host-hold.js";
@@ -15,7 +15,7 @@ import { reportException } from "./error-report.js";
 import { watchForUpgrade, releaseState, type PendingRelease, type UpgradeOutcome } from "./self-update.js";
 import { componentStopMs, inferenceStopGraceMs } from "./runtime-activity.js";
 import { chatGptAppRunning, nativeRegistrationClaimed, nativeRegistrationEnabled, relayFingerprint } from "./native-pause.js";
-import { defaultHealing, exitReason, failingStreak, quickExitMs, statusFailureGapMs, statusWriteCode, upgradeGraceMs, upgradeQuietMs, type SupervisorHealing } from "./service-heal.js";
+import { defaultHealing, exitReason, failingStreak, quickExitMs, statusFailureGapMs, statusWriteCode, type SupervisorHealing } from "./service-heal.js";
 import { ServiceHostKeeper, type ExecutionHost } from "./service-host-keeper.js";
 import { followCurrentRelease } from "./service-relay-path.js";
 import { addedTunnels, planWatchMs } from "./service-plan-tunnels.js";
@@ -25,14 +25,11 @@ import { installedSupervisorRuntime, supervisorRuntimeVersion } from "./service-
 import { retainRunningRelease, type ReleaseLease } from "./release-retention.js";
 import { isClaudeComponent } from "./service-claude-activity.js";
 import { rememberOwnedForward, clearOwnedForward } from "./service-owned-forward.js";
+import { pause, observeRelay, resumeOnRegistration, resumePaused } from "./service-supervisor-relay.js";
+import { restartWhenIdle, upgrade, skewWaiting, restartAfter } from "./service-supervisor-restart.js";
+import type { PauseReason, RestartResult, Slot } from "./service-supervisor-types.js";
 export type { SupervisorHealing } from "./service-heal.js";
 
-/** Why a quiet upgrade waited: the host's reason, inference that refused its idle guard, or Claude sockets that were still established. */
-type UpgradeWait = QuietWait | "inference_busy" | "claude_busy";
-/** A restart that stopped the service (with the host's loaded-chat count), or one that was refused, with why when known. */
-type RestartResult = { loadedChats: number } | { wait?: UpgradeWait };
-interface ComponentState { id: string; kind: string; state: "starting" | "running" | "waiting" | "complete" | "stopped" | "paused"; pid?: number; restarts: number; nextRestartAt?: string; pausedReason?: PauseReason; pausedAt?: string; startedAt?: string; lastConnectedAt?: string }
-type PauseReason = "not_registered" | "failing";
 /** How a slot decides whether the optional relay is worth starting; tests replace all three. */
 export interface NativeProbes {
   registered: (state: string) => Promise<boolean>;
@@ -55,7 +52,6 @@ type StaleForwardCleaner = (component: ServiceComponent, args: string[]) => Prom
 const clearStaleForward: StaleForwardCleaner = async (component, args) =>
   await execFileAsync(component.command, serviceTunnelArguments(args), { timeout: 15000, env: { ...process.env, ...component.environment } })
     .then(result => Number(result.stdout.trim()) || 0, () => 0);
-interface Slot { definition: ServiceComponent; state: ComponentState; child?: ChildProcess; exited?: Promise<void>; timer?: NodeJS.Timeout; starting?: boolean; failures: number; startedAt: number; quickFailures: number; quickExits: number; fingerprint?: string; pausedAt: number; resumedOnce: boolean }
 /** Waits for `done` at most `ms`; the timer never outlives the wait, so a stopped service exits at once. */
 function within(done: Promise<unknown> | undefined, ms: number): Promise<unknown> {
   let timer: NodeJS.Timeout | undefined;
@@ -82,27 +78,27 @@ export async function swapWhenFree(swap: () => Promise<boolean>, busy: () => boo
 
 export class ServiceSupervisor {
   private stopping = false;
-  private retired = false;
+  /** @internal */ retired = false;
   private controlInFlight = 0;
   private ownership: { current: ServiceSupervisor; leases: ReleaseLease[]; writes: Promise<void> } = { current: this, leases: [], writes: Promise.resolve() };
   private controllerRelease?: string;
   private controlLease?: ReleaseLease;
-  private controlUpdate?: (pending?: PendingRelease) => Promise<boolean>;
+  /** @internal */ controlUpdate?: (pending?: PendingRelease) => Promise<boolean>;
   /** Pending releases whose live swap already logged `handover_busy`, so each is logged once. */
   private handoverWaits = new Set<string>();
-  private get inactive(): boolean { return this.stopping || this.retired; }
+  /** @internal */ get inactive(): boolean { return this.stopping || this.retired; }
   current(): ServiceSupervisor { return this.ownership.current; }
-  private track(operation: () => Promise<unknown>): void {
+  /** @internal */ track(operation: () => Promise<unknown>): void {
     if (this.inactive) return;
     this.controlInFlight++;
     void Promise.resolve().then(operation).catch(() => {}).finally(() => { this.controlInFlight--; });
   }
-  private slots: Slot[];
+  /** @internal */ slots: Slot[];
   private get writes(): Promise<void> { return this.ownership.writes; }
   private set writes(value: Promise<void>) { this.ownership.writes = value; }
   private heartbeat?: NodeJS.Timeout;
   private stopDone?: Promise<void>;
-  private restarting = false;
+  /** @internal */ restarting = false;
   private wakeWatch?: NodeJS.Timeout;
   private stopUpgradeWatch?: () => void;
   private lastTick = Date.now();
@@ -110,19 +106,19 @@ export class ServiceSupervisor {
   private registrationWatch?: NodeJS.Timeout;
   private planWatch?: NodeJS.Timeout;
   private planChecking = false;
-  private registrationChecking = false;
-  private registrationSeen?: string;
+  /** @internal */ registrationChecking = false;
+  /** @internal */ registrationSeen?: string;
   private readonly heal: SupervisorHealing;
   /** The release this supervisor loaded. Capture once: `current` can move while it keeps serving. */
   private runningRelease?: string;
   /** The shared execution host's start, backoff, kick, probe and host-only restart (src/service-host-keeper.ts). */
-  private host: ServiceHostKeeper;
+  /** @internal */ host: ServiceHostKeeper;
   private stopHealth?: () => void;
   private appUpdates?: AppUpdateSchedule;
   private modelMaintenance?: { stop(): void | Promise<void> };
   private statusFailedAt = Number.NEGATIVE_INFINITY;
   /** `self_upgrade_waiting` already logged, per pending release and reason. */
-  private readonly upgradeWaits = new Set<string>();
+  /** @internal */ readonly upgradeWaits = new Set<string>();
   /** Makes the upgrade watcher look now (an urgent move, when the host says one is waiting); set while the watcher runs. */
   private nudgeUpgrade?: () => void;
   /**
@@ -138,8 +134,13 @@ export class ServiceSupervisor {
   private hostHoldChecking = false;
   private stoppedResolve: () => void = () => {};
   stopped = new Promise<void>(resolve => { this.stoppedResolve = resolve; });
-  constructor(private plan: ServicePlan, private state: string, private retryBaseMs = 1000, startHost: typeof startExecutionHost = startExecutionHost,
-    private readonly probes: NativeProbes = nativeProbes, private readonly recheckMs = nativeRecheckMs, private readonly blindRetryMs = nativeBlindRetryMs,
+  /**
+   * The constructor parameters `state`, `probes` and `blindRetryMs` are shared with the `service-supervisor-*` modules that hold
+   * this class's method bodies; they are not part of the supervisor's API.
+   * @internal
+   */
+  constructor(private plan: ServicePlan, readonly state: string, private retryBaseMs = 1000, startHost: typeof startExecutionHost = startExecutionHost,
+    readonly probes: NativeProbes = nativeProbes, private readonly recheckMs = nativeRecheckMs, readonly blindRetryMs = nativeBlindRetryMs,
     healing: Partial<SupervisorHealing> = {}, private readonly registrationPollMs = nativeRegistrationPollMs,
     private readonly cleanStaleForward: StaleForwardCleaner = clearStaleForward) {
     this.heal = { ...defaultHealing, ...healing };
@@ -159,7 +160,7 @@ export class ServiceSupervisor {
     this.slots = plan.components.map(component => followCurrentRelease(component)).map(definition => ({ definition, state: { id: definition.id, kind: definition.kind, state: "starting", restarts: 0 }, failures: 0, startedAt: 0, quickFailures: 0, quickExits: 0, pausedAt: 0, resumedOnce: false }));
   }
   /** One advisory status queue belongs to the shared ownership broker across all controllers. */
-  private publish(): Promise<void> {
+  /** @internal */ publish(): Promise<void> {
     if (this.retired) return this.writes;
     const snapshot = { version: 1, pid: process.pid, updatedAt: new Date().toISOString(), ...(this.runningRelease ? { runningRelease: this.runningRelease } : {}), ...(this.controllerRelease ? { controllerRelease: this.controllerRelease } : {}), ...(this.controlUpdate ? { liveUpdates: true } : {}), ...(this.hostHeld ? { hostMoveHeld: true } : {}), planTunnelAdds: true, stopping: this.inactive, components: this.slots.map(slot => ({ ...slot.state })), ...(this.host.executionState ? { executionHost: { ...this.host.executionState } } : {}) };
     this.writes = this.writes.then(() => writePrivateJson(serviceStatusPath(this.state), snapshot)).catch(error => this.statusWriteFailed(error));
@@ -248,7 +249,6 @@ export class ServiceSupervisor {
   }
   /** Probes the running host now; the service's own probe tick does the same (see ServiceHostKeeper.checkHost). */
   checkHost(): Promise<void> { return this.host.checkHost(); }
-  private nativePaused(): boolean { return this.slots.some(slot => slot.definition.kind === "native" && slot.state.state === "paused"); }
   /**
    * The service never keeps the Mac awake. When a timer tick arrives far later than
    * scheduled, the system slept; SSH tunnels then restart at once instead of waiting
@@ -267,7 +267,7 @@ export class ServiceSupervisor {
       else if (slot.timer && !slot.starting) { clearTimeout(slot.timer); slot.timer = undefined; delete slot.state.nextRestartAt; void this.startSlot(slot).catch(() => { void this.stop(); }); }
     }
   }
-  private async startSlot(slot: Slot): Promise<void> {
+  /** @internal */ async startSlot(slot: Slot): Promise<void> {
     // One start per slot at a time: a tunnel's stale-listener cleanup can take seconds, and a
     // wake during it must not spawn a second process for the same forwarded port.
     if (this.inactive || slot.starting || slot.child) return;
@@ -286,82 +286,10 @@ export class ServiceSupervisor {
       await this.pause(slot, "failing");
     } finally { slot.starting = false; }
   }
-  /** Leaves a slot paused, once per reason, with no child, no timer and no further log lines. */
-  private async pause(slot: Slot, reason: PauseReason): Promise<void> {
-    if (slot.state.state === "paused" && slot.state.pausedReason === reason) return;
-    // What is installed right now is what a later restart has to differ from, so it is read
-    // before the slot is ever visible as paused.
-    const fingerprint = await this.probes.fingerprint(slot.definition, this.state).catch(() => undefined);
-    if (this.retired) return this.current().pause(slot, reason);
-    if (this.inactive || slot.child) return;
-    if (slot.timer) { clearTimeout(slot.timer); slot.timer = undefined; }
-    slot.state.state = "paused"; slot.state.pausedReason = reason; slot.state.pausedAt = new Date().toISOString(); slot.fingerprint = fingerprint; slot.pausedAt = Date.now(); slot.resumedOnce = false;
-    delete slot.state.nextRestartAt;
-    telemetry("component_paused", { component: slot.state.id, kind: slot.state.kind, reason });
-    await this.publish();
-  }
-  /**
-   * Notes the last time the running relay was connected, from its own status file, so a health check can tell a relay that has
-   * been down for minutes from one that only flickered. The relay rewrites that file on every status change, so its age says
-   * nothing about the connection; and a `connected` left by an earlier run does not count (the file must be newer than this start).
-   */
-  private async observeRelay(): Promise<void> {
-    for (const slot of this.slots) {
-      if (slot.definition.kind !== "native" || slot.state.state !== "running") continue;
-      const flag = slot.definition.args.indexOf("--relay-home"); const home = flag >= 0 ? slot.definition.args[flag + 1] : undefined;
-      if (typeof home !== "string") continue;
-      try {
-        const file = resolve(home, "status.json");
-        if ((await stat(file)).mtimeMs < slot.startedAt - 1000) continue;
-        if ((JSON.parse(await readFile(file, "utf8")) as { status?: unknown }).status === "connected") slot.state.lastConnectedAt = new Date().toISOString();
-      } catch { /* No readable status is not connected. */ }
-    }
-  }
-  private async resumeOnRegistration(): Promise<void> {
-    const slot = this.slots.find(candidate => candidate.definition.kind === "native" && candidate.state.state === "paused");
-    if (!slot || this.registrationChecking || this.inactive || this.restarting) return;
-    this.registrationChecking = true;
-    try {
-      // Only a change to what the relay would restart into (its binaries or the registration record) is worth a re-check now;
-      // an unchanged answer is left to the five-minute tick, so an open ChatGPT app is not asked about every two seconds.
-      const seen = await this.probes.fingerprint(slot.definition, this.state);
-      const baseline = this.registrationSeen ?? slot.fingerprint; this.registrationSeen = seen;
-      if (seen !== baseline && await this.probes.registered(this.state)) await this.resumePaused();
-    } catch { /* A poll that fails is retried by the next poll and the five-minute tick. */ }
-    finally { this.registrationChecking = false; }
-  }
-  async resumePaused(): Promise<void> {
-    if (this.inactive || this.restarting) return;
-    for (const slot of this.slots) {
-      if (slot.state.state !== "paused" || slot.definition.kind !== "native") continue;
-      try {
-        let registered = false;
-        try { registered = await this.probes.registered(this.state); } catch { registered = false; }
-        // The pause baseline is kept: an unregistered stretch is not a change to restart into.
-        if (!registered) continue;
-        // Only what was installed when the slot was set aside is the baseline, so a change made
-        // while the app was open is still a reason to restart once the app is closed.
-        const changed = slot.fingerprint === undefined || slot.fingerprint !== await this.probes.fingerprint(slot.definition, this.state);
-        // A relay that was well enough to register but died at once deserves another try once the
-        // binaries or the receipt differ, or once every half hour regardless: a start-up problem
-        // must not set the relay aside for good.
-        if (slot.state.pausedReason === "failing" && !changed && Date.now() - slot.pausedAt < this.blindRetryMs) continue;
-        if (await this.probes.appRunning()) continue;
-      } catch (error) {
-        // The relay's own question went unanswered. Leave it paused and serve everything else.
-        reportException(error, "service_relay_recheck");
-        await this.pause(slot, "failing");
-        continue;
-      }
-      // Stop or a restart may have happened while one of the probes above was in the air.
-      if (this.inactive || this.restarting || slot.state.state !== "paused") return;
-      slot.failures = 0; slot.quickFailures = 0; slot.resumedOnce = true; delete slot.state.pausedReason; delete slot.state.pausedAt; delete slot.state.nextRestartAt;
-      slot.state.state = "starting";
-      telemetry("component_resumed", { component: slot.state.id, kind: slot.state.kind });
-      await this.startSlot(slot);
-      await this.publish();
-    }
-  }
+  /** @internal */ pause(slot: Slot, reason: PauseReason): Promise<void> { return pause.call(this, slot, reason); }
+  /** @internal */ observeRelay(): Promise<void> { return observeRelay.call(this); }
+  /** @internal */ resumeOnRegistration(): Promise<void> { return resumeOnRegistration.call(this); }
+  async resumePaused(): Promise<void> { return resumePaused.call(this); }
   /**
    * Starts the SSH tunnels added to the plan on disk since this supervisor read it, when that is the only change, and adopts
    * that plan so a later live upgrade still sees an unchanged plan. Returns the ids it started.
@@ -451,69 +379,10 @@ export class ServiceSupervisor {
     }
     void this.publish();
   }
-  /**
-   * The strict idle restart: `gateway service restart` (SIGUSR2), a failed host close and the first try of every upgrade. The
-   * host must have no adapter lease and no loaded chat, any running Claude component must hold no established TCP connection
-   * (their pinned runtimes answer no idle signal of their own), then inference must accept its own idle guard.
-   */
-  async restartWhenIdle(): Promise<boolean> { return "loadedChats" in await this.restartAfter(async (host): Promise<RestartResult> => await host.prepareStop() ? { loadedChats: 0 } : {}); }
-  /** Installed services swap compatible controllers. Legacy direct instances retain their old idle/quiet restart policy. */
-  private async upgrade(pending: PendingRelease): Promise<UpgradeOutcome | false> {
-    if (this.controlUpdate) return await this.controlUpdate(pending) ? { mode: "live" } : false;
-    // An urgent move (a newer adapter is refused by this host) is the quiet check without its waits: no grace, and a turn that
-    // ended moments ago does not hold it back, because that adapter cannot run anything until the service has moved. The strict
-    // idle check is a subset of it, so it is not tried first.
-    if (!pending.urgent && await this.restartWhenIdle()) return { mode: "idle" };
-    if (this.inactive || !pending.urgent && pending.pendingMs < upgradeGraceMs()) return false;
-    const quietMs = pending.urgent ? 0 : upgradeQuietMs();
-    const result = await this.restartAfter(async host => await host.prepareQuietStop?.(quietMs) ?? {});
-    if ("loadedChats" in result) return { mode: pending.urgent ? "skew" : "quiet", loadedChats: result.loadedChats };
-    const key = `${pending.to}\0${result.wait}`;
-    if (result.wait && !this.inactive && !this.upgradeWaits.has(key)) {
-      this.upgradeWaits.add(key); telemetry("self_upgrade_waiting", { component: "service", from: pending.from, to: pending.to, reason: result.wait });
-    }
-    return false;
-  }
-  /** Whether the running host has refused an adapter of the installed release `to` (release skew), which makes moving to it urgent. */
-  private async skewWaiting(to: string): Promise<boolean> {
-    if (this.inactive || this.host.hostCloseFailed) return false;
-    const host: ExecutionHost | undefined = await this.host.executionStarting?.catch(() => undefined);
-    return host?.skewRefused?.(to) === true;
-  }
-  /**
-   * One restart at a time, never while stopping: `hostReady` closes the host's gate (an idle or quiet check, returning the
-   * loaded-chat count, or why it refused), then inference must accept SIGUSR2 and exit, and the service stops for launchd
-   * to start it again. A configured Claude component makes every automatic restart refuse before it quiesces the host: its
-   * pinned runtime has no atomic admission close, so an idle socket snapshot cannot make this safe. An explicitly requested
-   * stop never comes through here and remains available for an authorized cutover.
-   */
-  private async restartAfter(hostReady: (host: ExecutionHost) => Promise<RestartResult>): Promise<RestartResult> {
-    // A host-only restart in progress is finished first; the service restart is asked again later.
-    if (this.inactive || this.restarting || this.host.hostRestarting) return {};
-    // This checks definitions rather than process state. A Claude child that is spawning, retrying, or has no pid can still
-    // admit work before a later stop, and neither lsof nor a second pid check closes that race.
-    if (this.slots.some(slot => isClaudeComponent(slot.definition))) return { wait: "claude_busy" };
-    const inference = this.slots.find(slot => slot.definition.kind === "inference");
-    if (inference && !inference.child) return {};
-    this.restarting = true;
-    let executionHost: ExecutionHost | undefined; let loadedChats = 0;
-    try {
-      // A host whose close failed has already dropped every adapter and refuses any idle check, so it is not asked.
-      executionHost = this.host.hostCloseFailed ? undefined : await this.host.executionStarting;
-      if (executionHost) {
-        const ready = await hostReady(executionHost);
-        if (!("loadedChats" in ready)) { this.restarting = false; return ready; }
-        loadedChats = ready.loadedChats;
-      }
-    } catch { executionHost?.resume(); this.restarting = false; return {}; }
-    if (!inference) { await this.stop(); return { loadedChats }; }
-    if (!inference.child) { executionHost?.resume(); this.restarting = false; return {}; }
-    inference.child.kill("SIGUSR2");
-    let exited = false;
-    await Promise.race([inference.exited!.then(() => { exited = true; }), delay(3000)]);
-    if (exited) { await this.stop(); return { loadedChats }; }
-    executionHost?.resume(); this.restarting = false; return { wait: "inference_busy" };
-  }
+  async restartWhenIdle(): Promise<boolean> { return restartWhenIdle.call(this); }
+  /** @internal */ upgrade(pending: PendingRelease): Promise<UpgradeOutcome | false> { return upgrade.call(this, pending); }
+  /** @internal */ skewWaiting(to: string): Promise<boolean> { return skewWaiting.call(this, to); }
+  /** @internal */ restartAfter(hostReady: (host: ExecutionHost) => Promise<RestartResult>): Promise<RestartResult> { return restartAfter.call(this, hostReady); }
   /** Enables the immutable installed-release loader only in the app-owned outer lifecycle. */
   enableLiveUpdates(): void {
     if (!this.controlLease) { this.controlLease = this.acquireCodeLease(); this.ownership.leases.push(this.controlLease); }

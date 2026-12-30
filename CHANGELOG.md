@@ -1,5 +1,48 @@
 # Changelog
 
+## 2.5.8 — 2026-12-30
+
+- A refused Messages request now says which field is the problem, why, and what to do
+  instead, for example `thinking.type: GateFox cannot keep a fixed thinking budget; use
+  'adaptive' with output_config.effort`. Until now almost all of them read "Messages request
+  contains invalid or unsupported data". Route refusals name the field and the kind of route.
+  No value from the request appears in a message. What is accepted has not changed. Claude
+  Code reads the named field, so 2.1.358 starts a session with one refused request instead
+  of three ([#77](https://github.com/edihasaj/gatefox/issues/77)). See
+  [Known request rejections](docs/messages.md#known-request-rejections).
+- `POST /v1/chat/completions` accepts OpenAI Chat Completions requests, so harnesses such as
+  Cline, Aider, Zed, Continue, OpenCode and Goose can use the gateway
+  ([#81](https://github.com/edihasaj/gatefox/issues/81)). It streams text, reasoning and tool
+  calls, reports usage on request, and refuses each field it cannot carry by name. Subscription
+  routes drop `temperature` and `top_p` and say so in `X-Gateway-Ignored-Parameters`.
+  `GET /v1/models` adds `created` and `context_length`, and `GET /v1/models/{id}` answers OpenAI
+  clients ([#82](https://github.com/edihasaj/gatefox/issues/82)). See
+  [Chat Completions clients](docs/chat-completions.md). OpenCode completed a real coding task
+  through a self-hosted model and through a Claude subscription.
+- DeepSeek connects directly with an API key, through its Responses API and a preset
+  in the app's Add connection wizard. Its reasoning is kept across tool calls: it
+  travels inside the reply, the client returns it, and GateFox stores nothing. When
+  an earlier turn came from another model, thinking is turned off instead of failing
+  the request. This is new and has been tested against a mock server only, not yet
+  against the live DeepSeek API.
+- Two expected outcomes no longer reach GlitchTip as crashes. A request sent to an
+  engine connection that has already closed is now recognized as an engine exit, as
+  it already was for socket connections. Choosing a model that a loaded chat's older
+  catalog does not have now returns the routing code `-32001`; its message to the
+  user is unchanged.
+- Adapter start no longer reports an engine request timeout that its connection already reported. The shared-executor start re-wrapped every failure into a plain `Error` with code `-32001`, which dropped the type the start's filter uses, so a host or engine that stopped answering reached GlitchTip twice: once as `engine_timeout` from the connection and again as `adapter_start`. It keeps the type now, with the same text and code for clients. See `docs/engine-exits.md`.
+- Updates no longer pile up old rollback copies of the app. Every update left a
+  hidden `.Harness-Gateway-Update-<uuid>.app` of about 700 MB beside GateFox and
+  never removed it; one Mac had 57 of them (38 GB). After each update the old ones
+  are now pruned, keeping the current rollback copy, one spare and any copy still
+  in use.
+- GateFox is the canonical command in help, setup examples, managed launcher
+  migrations and app runtime messages. Historical launchers remain supported.
+- `gatefox migrate` previews reversible canonical path aliases for existing
+  installations. Explicit application requires stopped clients and services,
+  records ownership for rollback, and preserves the original storage, executor
+  identity, preferences, saved chats and macOS security identities.
+
 ## 2.5.7 — 2026-12-29
 
 - Auto mode works again with Claude Code 2.1.332 and later. That version stopped sending a

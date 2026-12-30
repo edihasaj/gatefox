@@ -9,7 +9,7 @@ Claude Desktop.
 
 ```
 Codex · Claude Code · Claude Desktop
-              │  Responses or Messages API
+              │  Responses, Messages or Chat Completions API
               ▼
      GateFox  (on this Mac, 127.0.0.1)
               │  one sign-in per account
@@ -46,6 +46,10 @@ Claude Code for a Claude subscription).
 app to Applications and open it. The setup wizard connects your accounts, picks
 models and starts the background service.
 
+GateFox checks for app updates when you open it and shows an **Install Update**
+notice when a newer version is available. Settings also offers manual checks
+and automatic installation. See [app updates](docs/macos-updates.md).
+
 **Option B: the command line.** In a new, empty folder:
 
 ```sh
@@ -56,12 +60,12 @@ shasum -a 256 --ignore-missing -c SHA256SUMS
 tar -xzf "gatefox-$VERSION-macos-arm64.tar.gz"
 "./gatefox-$VERSION-macos-arm64/install"
 
-gateway init                       # private config, listens on 127.0.0.1 only
-gateway login claude               # sign in to each account you want
-gateway discover claude --load     # load the models it offers
-gateway service install            # keep it running in the background
-gateway desktop register           # add the models to the Codex app
-gateway doctor                     # check everything
+gatefox init                       # private config, listens on 127.0.0.1 only
+gatefox login claude               # sign in to each account you want
+gatefox discover claude --load     # load the models it offers
+gatefox service install            # keep it running in the background
+gatefox desktop register           # add the models to the Codex app
+gatefox doctor                     # check everything
 ```
 
 On a further Mac, `gatefox setup --from-host OTHER-MAC` copies the other Mac's
@@ -82,7 +86,7 @@ labels such as **Claude · Opus 5.5**.
 **The Claude app.** Create a third-party configuration named `GateFox` once in the
 Claude app (**Developer → Configure Third-Party Inference…**, provider **Gateway**,
 base URL `http://127.0.0.1:3457`), quit it, then run
-`gateway claude-desktop configure --direct --apply`. The picker then lists your Claude
+`gatefox claude-desktop configure --direct --apply`. The picker then lists your Claude
 accounts first, then every other model. See [the Claude app guide](docs/claude-desktop-direct.md).
 
 ## Add another Mac (optional)
@@ -97,10 +101,10 @@ only a client token and an SSH tunnel; no account credentials are copied.
 ```sh
 # on the extra Mac, after installing the gateway
 umask 077; mkdir -p ~/.local/state/gatefox-client
-ssh you@main-mac 'gateway token' > ~/.local/state/gatefox-client/client-token
-gateway setup --client --port 3459 --token-file ~/.local/state/gatefox-client/client-token
-gateway tunnel install --tunnel-id main --host you@main-mac --port 3459 --remote-port 3457
-gateway desktop register && gateway doctor
+ssh you@main-mac 'gatefox token' > ~/.local/state/gatefox-client/client-token
+gatefox setup --client --port 3459 --token-file ~/.local/state/gatefox-client/client-token
+gatefox tunnel install --tunnel-id main --host you@main-mac --port 3459 --remote-port 3457
+gatefox desktop register && gatefox doctor
 ```
 
 To work in a project on another Mac over SSH from the Codex app or the Claude app, see
@@ -113,6 +117,7 @@ To work in a project on another Mac over SSH from the Codex app or the Claude ap
 | [Guide](https://gatefox.dev): set up, use, add Macs, fix problems | [All docs](https://gatefox.dev/reference.html): searchable index of every topic |
 | [Commands and providers](docs/cli.md) | [Architecture](docs/architecture.md) |
 | [Claude Code](docs/messages.md) · [Claude app](docs/claude-desktop-direct.md) | [API providers](docs/api-providers.md) · [Other Macs](docs/remote.md) |
+| [Chat Completions clients](docs/chat-completions.md) (Cline, Aider, Zed, Continue, OpenCode, Goose) | [Model list](docs/chat-completions.md#endpoints-and-authentication) |
 
 ## Development
 
@@ -141,19 +146,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities privately as desc
 
 GateFox was called Harness Gateway, and before that Subscription Gateway. The installer
 writes three launchers with the same contents: `gatefox`, `gateway` and `harness-gateway`,
-so existing scripts keep working. Examples here use `gateway`.
+so existing scripts keep working. Use `gatefox` for new commands.
 
-Macs installed before 1.8.0 keep a few names that their running services depend on:
-
-| Name | Where | Fresh installation |
-| --- | --- | --- |
-| `~/.local/share/subscription-gateway` | install root | `~/.local/share/gatefox` |
-| `~/Library/Application Support/Subscription Gateway` | config and state | `…/GateFox` |
-| `com.edihasaj.subscription-gateway*` | LaunchAgent labels | unchanged |
-| `subscription_gateway` | provider id of chats saved before 1.8.0 | `gatefox` |
-
-`gatefox chats migrate --apply` moves saved chats to `gatefox`; both ids stay registered,
-so either opens (see [harness identity](docs/harness-identity.md)). The gateway's one
-background item is the signed GateFox app, so System Settings shows GateFox under
-"Allow in the Background". See [services](docs/services.md) and
-[the rename plan](docs/gatefox-rename.md).
+Existing saved chats remain supported; see [chat compatibility](docs/harness-identity.md).
+For older installations, `gatefox migrate --json` previews canonical GateFox paths
+with reversible aliases to the original storage. Application is explicit and needs
+a coordinated maintenance window. See [names and migration](docs/gatefox-rename.md).

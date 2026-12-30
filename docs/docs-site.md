@@ -38,7 +38,7 @@ npm run docs:deploy -- --remote https://github.com/edihasaj/gatefox.git --push  
 The deploy script builds into a temporary folder under `/tmp`, adds `CNAME`
 (`gatefox.dev`) and `.nojekyll`, commits the result as a fresh `gh-pages` branch
 and, only with `--push`, force-pushes that branch. The branch holds generated
-files only. It adds no Actions workflow, so the [CI cost policy](ci-cost-policy.md)
+files only. It adds no Actions workflow, so the [CI cost policy](ci.md#cost-rules)
 is unchanged; GitHub serves a branch-based Pages site of a public repository at
 no cost.
 

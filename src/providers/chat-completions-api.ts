@@ -2,7 +2,7 @@ import { apiCredential, type ProviderConfig } from "../config.js";
 import { responsesToChatRequest } from "../protocol/request.js";
 import { readEvents } from "../protocol/sse.js";
 import type { ResponsesRequest, InferenceEvent, Usage, OpenAIChatMessage } from "../protocol/types.js";
-import { ProviderError, providerConversationId, type InferenceContext, type Provider } from "./provider.js";
+import { ProviderError, outputLimitClient, providerConversationId, type InferenceContext, type Provider } from "./provider.js";
 import { ChatOverflowGuard, overflowExhausted } from "./chat-overflow-guard.js";
 import { chatIncomplete } from "./chat-incomplete.js";
 import { apiRoutingHeaders } from "./api-routing.js";
@@ -250,7 +250,7 @@ export class ChatCompletionsAPI implements Provider {
   }
 
   private async *streamAttempt(request: ResponsesRequest, caller: AbortSignal, deadline: AbortSignal | undefined, context: InferenceContext, url: string, credential: string, body: string,
-    tools: NonNullable<ReturnType<typeof responsesToChatRequest>["tools"]>, choice: ReturnType<typeof responsesToChatRequest>["tool_choice"],
+    _tools: NonNullable<ReturnType<typeof responsesToChatRequest>["tools"]>, choice: ReturnType<typeof responsesToChatRequest>["tool_choice"],
     reasoning: { effort?: unknown; summary?: unknown } | undefined, reportUsage: boolean, strictEmpty = false, eofTimeoutMs = recoveryEofMs): AsyncGenerator<InferenceEvent, AttemptOutcome> {
     const started = Date.now(); const eof = new AbortController();
     const signal = AbortSignal.any([caller, eof.signal, ...(deadline ? [deadline] : [])]);
@@ -294,7 +294,7 @@ export class ChatCompletionsAPI implements Provider {
           throw new ProviderError("inference_failed", "Chat API inference failed");
         }
         if (event.type === "chat.done") {
-          const capped = context.clientProtocol === "messages" && finish === "length";
+          const capped = outputLimitClient(context) && finish === "length";
           const complete = !!finish && (["stop", "tool_calls"].includes(finish) || capped);
           // vLLM ends an explicitly selected named-tool call with stop rather than tool_calls.
           const namedToolStop = finish === "stop" && choice !== null && typeof choice === "object" && calls.size > 0;

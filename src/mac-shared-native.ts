@@ -10,12 +10,12 @@ import { serviceNativeExecutionPaths, readServicePlan, servicePlanPath, validate
 import { consolidatedStatus, requireMaintenanceWindow } from "./mac-consolidate.js";
 import { macService } from "./mac-service.js";
 import { executionHostHome } from "./execution-host.js";
-import { sdkIdentity, readOwner, livePid } from "./execution-host-storage.js";
+import { sdkIdentity, readOwner } from "./execution-host-storage.js";
 import { verifyNativeSdk } from "./native-execution-host-sdk.js";
 import { withPrivateFileLock } from "./private-file-lock.js";
 import { archiveStoppedExecutionReceipt } from "./service-execution-recovery.js";
 import { inspectLegacyWriters } from "./service-legacy-writers.js";
-import { inspectNativeWriters, type LegacyNativeWriter } from "./service-native-writers.js";
+import { inspectNativeWriters } from "./service-native-writers.js";
 import { executionHostReady } from "./mac-shared-executors.js";
 import { readPendingLoginConsolidation } from "./mac-login-consolidate.js";
 import { enableRollbackMessage, planSwapTiming, rollBackEnable, serviceHealthy, type PlanSwapTiming } from "./mac-shared-plan-swap.js";

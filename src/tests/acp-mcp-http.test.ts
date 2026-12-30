@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { request } from "node:http";
-import { GrokMcpServer } from "../providers/grok-mcp-http.js";
+import { AcpMcpServer as GrokMcpServer } from "../providers/acp-mcp-http.js";
 import { grokPermission } from "../providers/grok-acp.js";
 
 const tools = [{ name: "tool_a", description: "A", inputSchema: { type: "object", properties: {} } }];

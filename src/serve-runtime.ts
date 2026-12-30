@@ -2,7 +2,7 @@ import { realpathSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { loadConfig, type GatewayConfig } from "./config.js";
+import { loadConfig } from "./config.js";
 import { LiveConfig } from "./live-config.js";
 import { adoptGatewayHandler, createGatewayHandler, type GatewayHandler, type GatewayServer } from "./server.js";
 import { refreshModelMetadata } from "./model-refresh.js";

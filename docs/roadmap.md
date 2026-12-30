@@ -23,7 +23,7 @@ deep knowledge of the gateway. Read [CONTRIBUTING.md](../CONTRIBUTING.md) first.
  Claude Code ───────┼─► GateFox ◄──────┤             (Chat Completions ingress)
  Claude Desktop ────┘   │  macOS       └──────────── Linux · Windows
                         ▼
-   Claude · ChatGPT · Copilot · OpenRouter · xAI · local    + DeepSeek direct
+   Claude · ChatGPT · Copilot · OpenRouter · DeepSeek · xAI · local
 ```
 
 ## 1. A better Claude app experience
@@ -35,30 +35,27 @@ deep knowledge of the gateway. Read [CONTRIBUTING.md](../CONTRIBUTING.md) first.
 | Fast and Ultracode controls without patching Claude ([#75](https://github.com/edihasaj/gatefox/issues/75)) | Reasoning controls work on the stock app through [native model metadata](claude-desktop-native-metadata.md); Fast and Ultracode still appear only in the patched [native picker trial](claude-native-trial.md) | `scripts/claude-native-trial/` |
 | Refresh Claude Desktop rows when the catalog changes | A direct profile lists the models present when `configure --direct` ran; a new gateway model needs the command again | [Claude Desktop, served directly](claude-desktop-direct.md) |
 | Long-session checks for Claude Code ([#76](https://github.com/edihasaj/gatefox/issues/76)) | Short checks do not cover long compaction or every MCP schema | [Messages](messages.md), `scripts/e2e-*.mjs` |
-| Clearer errors for unsupported Claude features ([#77](https://github.com/edihasaj/gatefox/issues/77)) | A route that cannot honour a feature should say so in the client, not fail later | [Known request rejections](messages.md#known-request-rejections) |
 
 ## 2. DeepSeek
 
-DeepSeek works today through [OpenRouter](api-providers.md). A direct
-connection was built and later removed on 6 November 2026; it can come back as a
-plain API preset.
+DeepSeek connects [directly](api-providers.md#deepseek) through its Responses API,
+from the app's **Add connection** wizard or a JSON entry. Reasoning is kept across
+tool calls and cache hits are reported.
 
 | Work | Why | Start in |
 | --- | --- | --- |
-| Direct DeepSeek API preset ([#78](https://github.com/edihasaj/gatefox/issues/78)) | Lower cost and latency than going through OpenRouter, with DeepSeek's own prefix caching | [API providers](api-providers.md), `src/providers/` |
-| Reasoning replay and cache usage for DeepSeek ([#79](https://github.com/edihasaj/gatefox/issues/79)) | Keep reasoning across tool calls and report cache hits in the [usage ledger](diagnostics.md#usage-ledger) | [Cache safety](cache-safety.md) |
-| DeepSeek in the app's **Add connection** wizard (**good first issue**) ([#80](https://github.com/edihasaj/gatefox/issues/80)) | Today it needs a JSON edit | [App management](app-management.md) |
+| Run long tool sessions against the live API in Codex and Claude Code | The connection has mock coverage only | [API providers](api-providers.md#deepseek) |
 
 ## 3. Any harness that takes an API endpoint
 
-GateFox accepts the OpenAI **Responses** and Anthropic **Messages** APIs. Many
-coding harnesses only speak **Chat Completions**.
+GateFox accepts the OpenAI **Responses**, Anthropic **Messages** and OpenAI **Chat
+Completions** APIs. Chat Completions ([#81](https://github.com/edihasaj/gatefox/issues/81),
+[#82](https://github.com/edihasaj/gatefox/issues/82)) is done and documented in
+[Chat Completions clients](chat-completions.md). Many coding harnesses speak only Chat Completions.
 
 | Work | Why | Start in |
 | --- | --- | --- |
-| `/v1/chat/completions` ingress, with streaming and tool calls ([#81](https://github.com/edihasaj/gatefox/issues/81)) | Unlocks Cline, Aider, Zed, Continue, Goose and most other harnesses | `src/server.ts`, `src/protocol/`, [architecture](architecture.md) |
-| `/v1/models` listing for that ingress (**good first issue**) ([#82](https://github.com/edihasaj/gatefox/issues/82)) | Harnesses fill their model picker from it | `src/catalog.ts` |
-| Setup recipes per harness (**good first issue**) ([#83](https://github.com/edihasaj/gatefox/issues/83)) | One short, tested page each: OpenCode, Cline, Aider, Zed, Continue, Goose | new `docs/clients/<name>.md` |
+| Setup recipes per harness (**good first issue**) ([#83](https://github.com/edihasaj/gatefox/issues/83)) | One short, tested page each: Cline, Aider, Zed, Continue, Goose. [OpenCode](chat-completions.md#opencode) is done | new `docs/clients/<name>.md` |
 | A harness checklist | What to verify before calling a harness supported | [Checklist for a new harness](harness-identity.md#checklist-for-a-new-harness) |
 
 The gateway translates and transports; the harness keeps its tools,

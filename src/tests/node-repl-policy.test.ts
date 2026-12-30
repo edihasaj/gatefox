@@ -191,7 +191,7 @@ test("guardian shapes decide review the same way through withNativeRow, executor
   ];
   const [row] = published(sol);
   for (const codeMode of modes) {
-    for (const [cases, reviewers, providers] of [[none, noReviewers, [sol, claude]], [runs, served, [solLuna, claude]]] as const) {
+    for (const [cases, reviewers] of [[none, noReviewers, [sol, claude]], [runs, served, [solLuna, claude]]] as const) {
       for (const [guardian, disabled, review, gateway, carried, fallback, why] of cases) {
         const source = native("gpt-6.1-sol", disabled, review, { guardian });
         const rows = [source, reviewer];

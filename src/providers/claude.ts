@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { responsesToChatRequest } from "../protocol/request.js";
 import type { ResponsesRequest, InferenceEvent, OpenAITool, ChatToolSelection, PublicServiceTier } from "../protocol/types.js";
-import { ProviderError, providerRefusal, providerConversationId, type Provider, type InferenceContext } from "./provider.js";
+import { ProviderError, providerRefusal, providerConversationId, type Provider, type InferenceContext, ownsConversationHistory } from "./provider.js";
 import { claudeSessionSettings, type ProviderConfig } from "../config.js";
 import { rejectedClaudeTool, validateForcedChoice } from "./claude-calls.js";
 import { imageConversation } from "../protocol/images.js";
@@ -246,8 +246,7 @@ export class ClaudeSubscription implements Provider {
         replayBudget: run.replayBudget,
         scope: this.scope(), threadId: conversationId, windowId: context.windowId, turnId: context.turnId,
         toolNameMode: run.toolNameMode,
-        callerHistoryReplacement: context.clientProtocol === "messages" && !context.threadId && !!context.sessionId
-          && (request.client_metadata as { session_id?: unknown } | undefined)?.session_id === context.sessionId,
+        callerHistoryReplacement: ownsConversationHistory(request, context),
         model, effort, fast, summaryVisible, instructionsDigest: digest(systemPrompt), leading,
         toolsDigest: digest(JSON.stringify(mcpCatalog)), tools, choice: run.choice, request, conversation, images,
         // Thinking display is fixed for a session's lifetime; summaries are hidden locally instead.

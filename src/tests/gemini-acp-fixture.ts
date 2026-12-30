@@ -72,14 +72,6 @@ const mcp = (method: string, params: Record<string, unknown> = {}) => new Promis
   });
   call.on("error", reject); call.end(body);
 });
-/** Posts a raw JSON-RPC body and waits only for the response to end (a 202 has no body). */
-const mcpRaw = (frame: Record<string, unknown>) => new Promise<void>((resolve, reject) => {
-  const url = new URL(mcpUrl);
-  const call = request({ host: url.hostname, port: url.port, path: url.pathname, method: "POST", headers: { "content-type": "application/json" } }, response => {
-    response.resume(); response.on("end", () => resolve());
-  });
-  call.on("error", reject); call.end(JSON.stringify({ jsonrpc: "2.0", ...frame }));
-});
 const selected = (reply: Record<string, any>) => reply.result?.outcome?.outcome === "selected" ? String(reply.result.outcome.optionId) : "cancelled"; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 async function useGateway(toolName: string, input: Record<string, unknown>): Promise<string> {

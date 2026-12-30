@@ -1,7 +1,7 @@
 import { AcpError } from "./acp-connection.js";
 import { ProviderError } from "./provider.js";
 import { frameGeminiPrompt, geminiLiveArgs, geminiPermission, geminiToolGuard } from "./gemini-acp.js";
-import { acpLiveFailure, type AcpDriver, type AcpSessionLimits, type AcpTestHooks } from "./acp-live-session.js";
+import { type AcpDriver, type AcpSessionLimits, type AcpTestHooks } from "./acp-live-session.js";
 
 /**
  * The Gemini half of the shared live ACP session (acp-live-session.ts). The session mechanics — startup, held tool
@@ -67,9 +67,6 @@ export function geminiAcpFailure(error: unknown): ProviderError {
   }
   return new ProviderError("cli_failed", "Gemini CLI failed", 502);
 }
-
-/** A failure after the prompt was sent is final for Gemini too: see acpLiveFailure. */
-export function geminiLiveFailure(error: unknown): unknown { return acpLiveFailure("Gemini", error); }
 
 /** What the shared session needs to drive the Gemini CLI. */
 export const geminiDriver: AcpDriver = {

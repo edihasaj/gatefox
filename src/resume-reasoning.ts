@@ -6,7 +6,6 @@ import { telemetry } from "./telemetry.js";
 export type ReasoningSource = "record" | "rollout" | "thread";
 export interface ReasoningChoice { effort: string; summary?: string }
 export interface RecoveredReasoning { effort: string; summary?: string; source: ReasoningSource }
-export interface ReasoningLevels { levels: string[]; defaultLevel?: string }
 /** What the engine's own chat read reported: its rollout path and current effort. */
 export interface ThreadReasonSnapshot { path?: unknown; effort?: unknown }
 

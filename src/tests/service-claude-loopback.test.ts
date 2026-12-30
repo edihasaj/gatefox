@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { ServiceSupervisor } from "../service-supervisor.js";
-import { serviceStatusPath, type ServiceComponent } from "../service-plan.js";
+import { serviceStatusPath } from "../service-plan.js";
 import { fixtureComponent, killFixtures, killFixturesAfterTests } from "./supervisor-fixture.js";
 
 killFixturesAfterTests();

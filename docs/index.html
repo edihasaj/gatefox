@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="styles.css">
   <script src="app.js" defer></script>
   <script src="releases.js" type="module" defer></script>
+  <script defer src="https://insights.applifyer.com/insights.js" data-website-id="adca5e1c-9d20-4fbc-8caa-18e0b406109c" data-domains="gatefox.dev,www.gatefox.dev" data-do-not-track="true" data-exclude-search="true" data-exclude-hash="true"></script>
 </head>
 <body>
   <a class="skip" href="#guide">Skip to guide</a>
@@ -28,7 +29,7 @@
       <a href="#clients">07 <span>Other apps</span></a>
       <a href="#service">08 <span>Keep it running</span></a>
       <a href="#troubleshooting">09 <span>Fix a problem</span></a>
-      <a class="page-link" href="reference.html">→ <span>All docs</span></a>
+      <a class="page-link" href="reference.html" data-umami-event="docs_click">→ <span>All docs</span></a>
       <a class="page-link" href="changelog.html">→ <span>Changelog</span></a>
       <a class="page-link first" href="roadmap.html">→ <span>Roadmap · help wanted</span></a>
     </nav>
@@ -42,7 +43,7 @@
       <img class="hero-fox" src="assets/logo.png" width="192" height="192" alt="" aria-hidden="true">
       <h1>All your models.<br>One picker.</h1>
       <p class="lead">Use Claude, ChatGPT, Copilot and local models from the coding app you already use, on your Mac and from your phone.</p>
-      <a class="primary" href="#setup">Set up this Mac <span aria-hidden="true">↓</span></a>
+      <a class="primary" href="#setup" data-umami-event="cta_click">Set up this Mac <span aria-hidden="true">↓</span></a>
       <!-- release-summary -->
       <aside class="release-summary" data-release-panel>
         <div class="release-meta">
@@ -57,7 +58,7 @@
         </div>
         <div class="release-links">
           <a data-release-changelog href="changelog.html">What changed →</a>
-          <a data-release-link href="https://github.com/edihasaj/gatefox/releases/latest">GitHub release ↗</a>
+          <a data-release-link data-umami-event="download_click" href="https://github.com/edihasaj/gatefox/releases/latest">GitHub release ↗</a>
         </div>
       </aside>
       <!-- /release-summary -->
@@ -84,7 +85,7 @@
       </ol>
 
       <h3>The easy way: the app</h3>
-      <p><a class="primary download" data-download href="https://github.com/edihasaj/gatefox/releases/latest">Download for Mac <span data-download-version>(Apple silicon)</span></a></p>
+      <p><a class="primary download" data-download data-umami-event="download_click" href="https://github.com/edihasaj/gatefox/releases/latest">Download for Mac <span data-download-version>(Apple silicon)</span></a></p>
       <p class="release-strip" data-release-strip>
         <span class="release-channel">Latest</span>
         <a class="release-strip-version" data-release-version href="https://github.com/edihasaj/gatefox/releases/latest">the latest release</a>
@@ -231,7 +232,7 @@ gateway versions --check</code></pre>
         <tr><td>“Model not supported with a ChatGPT account”</td><td>Start a new chat with the gateway model selected. An existing native chat cannot switch to it.</td></tr>
         <tr><td>Model provider <code>gatefox</code> (or <code>subscription_gateway</code>) not found</td><td>Run <code>gateway desktop register</code> on the Mac that owns the chat's project, then reopen the chat. It registers both of the gateway's ids.</td></tr>
         <tr><td>An extra Mac sees no models</td><td>Check that the main Mac is awake, then run <code>gateway doctor</code> on the extra Mac to test the tunnel.</td></tr>
-        <tr><td>The Claude app still says Harness Gateway, or shows no GateFox models</td><td>Quit the Claude app with ⌘Q and run <code>gateway claude-desktop configure --direct --apply</code> again; it refuses to write while the app is open.</td></tr>
+        <tr><td>The Claude app shows no GateFox models</td><td>Quit the Claude app with ⌘Q and run <code>gateway claude-desktop configure --direct --apply</code> again; it refuses to write while the app is open.</td></tr>
           <tr><td>Claude app: “Some saved settings can't be used as written: inferenceGatewayBaseUrl”</td><td>Choose <strong>Cancel</strong>, not Save. Quit the app, update GateFox and run the configure command again; the app accepts <code>http://</code> only on this Mac.</td></tr>
           <tr><td>Claude app: “SSH host … is not allowed by your organization's managed settings”</td><td>Add that address with another <code>--ssh-host</code> in the configure command. The app checks the address the SSH alias resolves to.</td></tr>
           <tr><td>An answer stops early</td><td>Check <code>gateway service status</code>. Keep the chat and logs; the gateway does not retry on another account.</td></tr>

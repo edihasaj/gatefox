@@ -1,8 +1,8 @@
-# Full gate on the isolated home runner. It runs only for the owner's pushes to main or
-# production and for manual runs; the runner control refuses every other run, including
-# fork pull requests, before a runner exists (see docs/ci.md). No secrets are used here,
-# and nothing prints the environment, because the logs of this public repository are public.
-name: Home CI
+# Full gate on a standard GitHub-hosted runner, which is free for this public repository.
+# It runs only for the owner's pushes to main or production and for manual runs (see
+# docs/ci.md). No secrets are used here, and nothing prints the environment, because the
+# logs of this public repository are public.
+name: Gate
 on:
   push:
     branches: [main, production]
@@ -10,7 +10,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: home-ci-${{ github.ref }}
+  group: gate-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   gate:
@@ -18,7 +18,7 @@ jobs:
       ${{ github.repository == 'edihasaj/gatefox' &&
           github.actor == 'edihasaj' &&
           github.triggering_actor == 'edihasaj' }}
-    runs-on: [self-hosted, home-public-linux]
+    runs-on: ubuntu-24.04-arm
     env:
       GATEWAY_TEST_CONCURRENCY: 2
     timeout-minutes: 60
@@ -30,8 +30,8 @@ jobs:
         with:
           node-version: 24.22.1
           cache: npm
-      - name: Verify the home runner policy
-        run: node --test scripts/tests/home-ci-policy.test.mjs
+      - name: Verify the CI policy
+        run: node --test scripts/tests/gate-ci-policy.test.mjs
       - run: npm ci
       - run: npm run build
       - run: npm run check

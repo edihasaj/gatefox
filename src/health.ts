@@ -254,7 +254,7 @@ export async function runHealth(options: HealthOptions, deps: HealthDeps = {}): 
 /** The smoke answer for this run: the recorded one while nothing moved, a fresh one after. */
 async function decideSmoke(
   options: HealthOptions, app: Awaited<ReturnType<typeof readAppInfo>>, state: HealthState | undefined,
-  changed: boolean, deps: HealthDeps, now: number,
+  _changed: boolean, deps: HealthDeps, now: number,
 ): Promise<{ outcome: SmokeOutcome; record?: HealthState["smoke"] }> {
   const pair = { bundle: app.bundle, engine: app.engine };
   if (app.state === "absent" && !options.smoke) return { outcome: { ran: false, result: "skipped" } };

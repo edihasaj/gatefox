@@ -52,7 +52,7 @@ function clientUsage(usage: Usage): Usage {
   return details ? { ...counts, input_tokens_details: { cached_tokens: details.cached_tokens } } : counts;
 }
 
-type Thought = { item: Item; position: number; parts: Map<number, string> };
+type Thought = { item: Item; position: number; parts: Map<number, string>; closed?: true };
 type Message = { id: string; position: number; value: string; providerId?: string; phase?: AssistantMessagePhase; closed?: boolean };
 
 /** A single response ledger drives both streamed events and the final JSON body. */
@@ -138,18 +138,18 @@ export class ResponsesWriter {
     this.publish({ type: "response.reasoning_summary_text.delta", ...coordinates, summary_index: index, delta: event.text,
       ...(event.estimatedTokens === undefined ? {} : { estimated_tokens: event.estimatedTokens }) });
   }
-  private closeThoughts(): void {
-    for (const state of this.thoughts.values()) {
-      const parts = [...state.parts].sort(([a], [b]) => a - b);
-      for (const [summary_index, text] of parts) {
-        const coordinates = { item_id: state.item.id, output_index: state.position, summary_index };
-        this.publish({ type: "response.reasoning_summary_text.done", ...coordinates, text });
-        this.publish({ type: "response.reasoning_summary_part.done", ...coordinates, part: { type: "summary_text", text } });
-      }
-      if (parts.length) state.item = { ...state.item, summary: parts.map(([, text]) => ({ type: "summary_text", text })) };
-      this.ledger[state.position] = state.item;
-      this.publish({ type: "response.output_item.done", output_index: state.position, item: state.item });
+  private closeThought(state: Thought): void {
+    if (state.closed) return;
+    state.closed = true;
+    const parts = [...state.parts].sort(([a], [b]) => a - b);
+    for (const [summary_index, text] of parts) {
+      const coordinates = { item_id: state.item.id, output_index: state.position, summary_index };
+      this.publish({ type: "response.reasoning_summary_text.done", ...coordinates, text });
+      this.publish({ type: "response.reasoning_summary_part.done", ...coordinates, part: { type: "summary_text", text } });
     }
+    if (parts.length) state.item = { ...state.item, summary: parts.map(([, text]) => ({ type: "summary_text", text })) };
+    this.ledger[state.position] = state.item;
+    this.publish({ type: "response.output_item.done", output_index: state.position, item: state.item });
   }
   accept(event: InferenceEvent): void {
     if (this.status !== "in_progress") throw new Error("Provider emitted after the response ended");
@@ -163,8 +163,11 @@ export class ResponsesWriter {
       case "reasoning": this.reason(event); return;
       case "reasoning-state": {
         if (event.item.type !== "reasoning" || typeof event.item.id !== "string") throw new Error("Invalid reasoning state");
-        const state = this.thought(event.item.id); state.item = { ...event.item } as Item;
-        this.ledger[state.position] = state.item; return;
+        const state = this.thought(event.item.id); if (state.closed) return;
+        state.item = { ...event.item } as Item; this.ledger[state.position] = state.item;
+        // A turn cut off after its tool call must already have returned the reasoning that DeepSeek asks for next time.
+        if (event.deepseekReasoning && state.item.encrypted_content !== undefined) this.closeThought(state);
+        return;
       }
       case "tool": {
         // Explicit provider messages close at their actual output-item boundary.
@@ -183,7 +186,8 @@ export class ResponsesWriter {
       case "done": {
         if (event.interrupted && event.endTurn !== false) throw new Error("Interrupted inference cannot finish the user turn");
         for (const message of this.messages.values()) this.closeMessage(message, event.interrupted ? "incomplete" : "completed");
-        this.closeThoughts(); this.tokens = clientUsage(event.usage);
+        for (const state of this.thoughts.values()) this.closeThought(state);
+        this.tokens = clientUsage(event.usage);
         this.serviceTier = publicServiceTier(event.serviceTier); this.status = event.interrupted ? "incomplete" : "completed";
         this.endTurn = typeof event.endTurn === "boolean" ? event.endTurn : undefined;
         this.publish({ type: event.interrupted ? "response.incomplete" : "response.completed", response: this.snapshot(this.status) }); return;

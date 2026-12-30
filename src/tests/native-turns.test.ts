@@ -6,7 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NativeTurnTracker } from "../native-turns.js";
-import { configureTelemetry, flushTelemetry, readTelemetry, telemetry } from "../telemetry.js";
+import { configureTelemetry, flushTelemetry, readTelemetry } from "../telemetry.js";
 import type { Message } from "../app-server-connection.js";
 
 const EVICT_WINDOW = 60_000; // Keep in step with the tracker's report window.

@@ -48,7 +48,7 @@ async function fixture() {
   let component = { state: "running", kind: "native" };
   const status = async () => ({ installed: true, pid, statusCurrent: true, runtime: { executionHost: { state: "running" }, components: [component] } });
   const dependencies: Partial<SharedNativeMigrationDependencies> = {
-    platform: "darwin", pending: async () => false, registration: async () => true, status: state => status(), writers: async () => [],
+    platform: "darwin", pending: async () => false, registration: async () => true, status: _state => status(), writers: async () => [],
     maintenance: async () => { calls.push("maintenance"); }, sdk: async () => ({ codex, sdkSha256: "a".repeat(64) }),
     validateSdk: async () => { calls.push("verified-sdk"); assert.equal(JSON.parse(await readFile(servicePlanPath(state), "utf8")).sharedNativeExecutor, undefined); },
     ready: async current => { assert.equal(current.sharedNativeExecutor, true); assert.equal(current.sharedExecutors, false); return true; },

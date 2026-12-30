@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { chmod, lstat } from "node:fs/promises";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { object, type Message } from "./app-server-connection.js";
+import { object } from "./app-server-connection.js";
 import { SocketAppServerConnection } from "./socket-app-server-connection.js";
 import { privateDirectory, removeOwnedSocket, sameSocketIdentity, sdkIdentity, sdkSocketTarget, socketIdentity, type EngineOwner, type HostIdentity, type NativeDeath } from "./execution-host-storage.js";
 import { spawnStamp } from "./boot-identity.js";

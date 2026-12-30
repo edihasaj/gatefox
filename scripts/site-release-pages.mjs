@@ -30,7 +30,7 @@ export function releaseSummaryHtml(latest) {
   return `<aside class="release-summary" aria-label="Latest release">
         <div class="release-meta"><span class="release-channel">Latest release</span><a class="release-version" data-release-version href="changelog.html#${releaseAnchor(latest.version)}">${escape(latest.version)}</a><time data-release-date datetime="${escape(latest.publishedAt)}">${dateLabel(latest.publishedAt)}</time></div>
         <div class="release-preview" data-release-summary data-release-notes>${releaseNotesHtml(latest.notes.split(/\n\s*\n/)[0])}</div>
-        <div class="release-links"><a data-release-changelog href="changelog.html#${releaseAnchor(latest.version)}">What changed →</a><a data-release-link href="${escape(latest.url)}">GitHub release ↗</a></div>
+        <div class="release-links"><a data-release-changelog href="changelog.html#${releaseAnchor(latest.version)}">What changed →</a><a data-release-link data-umami-event="download_click" href="${escape(latest.url)}">GitHub release ↗</a></div>
       </aside>`;
 }
 

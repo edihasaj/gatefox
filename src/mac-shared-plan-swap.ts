@@ -1,6 +1,6 @@
-import { chmod, lstat, mkdir, open, rename, unlink } from "node:fs/promises";
+import { chmod, mkdir, open, rename, unlink } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
-import { dirname, resolve } from "node:path";
+import { dirname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { loadConfig, writePrivateJson } from "./config.js";
 import { readServicePlan, type ServicePlan } from "./service-plan.js";

@@ -244,8 +244,8 @@ alias and whether a hidden variant was used. It contains no request content.
 | Endpoint | Behavior |
 | --- | --- |
 | `GET /v1/models` with an `anthropic-version` or `x-api-key` header | Returns the Anthropic model list: one row per visible model, with a `gatefox` object holding the alias, the offered efforts, and the bridge ID. |
-| `GET /v1/models` without those headers | Returns the alias list, unchanged. |
-| `GET /v1/models/{id}` | Returns one model by row ID, bridge ID or hidden alias. An unknown ID is a 404 in the Anthropic error envelope. |
+| `GET /v1/models` without those headers | Returns the alias list in the OpenAI format. See [Chat Completions clients](chat-completions.md). |
+| `GET /v1/models/{id}` | Returns one model by row ID, bridge ID or hidden alias. An unknown ID is a 404, in the Anthropic error envelope when the request has an `anthropic-version` or `x-api-key` header, and in the OpenAI one otherwise. |
 | `POST /v1/messages` | Resolves a Claude-safe ID as described above. |
 
 `POST /v1/responses` does not accept these IDs.

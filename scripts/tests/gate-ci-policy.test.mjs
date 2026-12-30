@@ -1,6 +1,6 @@
-// Guards .github/workflows/home-ci.yml, which runs on a self-hosted runner from a public repository.
-// The runner control (edihasaj/home-runners) is the real gate; this keeps the workflow from inviting
-// untrusted runs or leaking anything into public logs.
+// Guards .github/workflows/gate.yml, the public repository's full gate on a GitHub-hosted runner.
+// It keeps the workflow off self-hosted machines, limits it to the owner's own runs, and keeps
+// anything sensitive out of its public logs.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -8,7 +8,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const text = await readFile(path.join(root, ".github/workflows/home-ci.yml"), "utf8");
+const text = await readFile(path.join(root, ".github/workflows/gate.yml"), "utf8");
 const body = text.split("\n").filter(line => !line.trimStart().startsWith("#")).join("\n");
 
 test("only the owner's pushes to main or production and manual runs trigger it", () => {
@@ -23,10 +23,11 @@ test("only the owner's pushes to main or production and manual runs trigger it",
   assert.match(body, /github\.triggering_actor == 'edihasaj'/);
 });
 
-test("every job runs on the isolated public home runner, never a private pool or a hosted runner", () => {
+test("every job runs on a standard GitHub-hosted runner, never a self-hosted machine", () => {
   const runsOn = [...body.matchAll(/^\s+runs-on:\s*(.+)$/gm)].map(match => match[1].trim());
   assert.ok(runsOn.length > 0);
-  for (const value of runsOn) assert.equal(value, "[self-hosted, home-public-linux]");
+  for (const value of runsOn) assert.equal(value, "ubuntu-24.04-arm");
+  assert.doesNotMatch(body, /self-hosted/);
 });
 
 test("read-only token, no secrets, no stored credentials and no environment dumps in public logs", () => {

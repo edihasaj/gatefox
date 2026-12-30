@@ -81,7 +81,7 @@ to create it, preserving the single signed app-owned background item. Provider
 compatibility builds remain manual; model-family discovery still runs
 automatically inside the app service. Manual maintenance leaves a dirty checkout
 or a different branch alone and uses the private-file lock. It creates no GitHub
-Actions trigger. See the [CI cost policy](ci-cost-policy.md).
+Actions trigger. See the [CI cost policy](ci.md#cost-rules).
 
 The fixed outcome and phase are in `.state/provider-maintenance/latest.json`;
 the schedule prints only safe outcomes in `schedule.log`. A failed validator also

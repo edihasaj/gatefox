@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { ensureGeminiHome, geminiBuiltInTools, geminiCommand, geminiCredentialFile, geminiEnv, geminiManagedPolicy, geminiManagedSettings, geminiPoliciesDir, geminiPolicyFile, geminiSystemDefaultsFile, geminiSystemSettingsFile, hasGeminiLogin, mergeGeminiSettings } from "../providers/gemini-home.js";
+import { ensureGeminiHome, geminiBuiltInTools, geminiCommand, geminiCredentialFile, geminiEnv, geminiManagedSettings, geminiPoliciesDir, geminiPolicyFile, geminiSystemDefaultsFile, geminiSystemSettingsFile, hasGeminiLogin, mergeGeminiSettings } from "../providers/gemini-home.js";
 import { frameGeminiPrompt, geminiLiveArgs, geminiPermission, geminiToolGuard } from "../providers/gemini-acp.js";
 import { ProviderError } from "../providers/provider.js";
 import { geminiSessionSettings, validateConfig } from "../config.js";

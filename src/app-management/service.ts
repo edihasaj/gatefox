@@ -1,11 +1,11 @@
 import { readCredentials, signIn as defaultSignIn } from "../auth/chatgpt.js";
 import { readActivity } from "../activity.js";
 import { readDiagnostics } from "../diagnostics-details.js";
-import type { GatewayConfig, ProviderConfig } from "../config.js";
-import { mutateConfig, readSnapshot, type ConfigSnapshot } from "./storage.js";
+import type { ProviderConfig } from "../config.js";
+import { readSnapshot, type ConfigSnapshot } from "./storage.js";
 import { ManagementError, safeFailure, throwIfCancelled } from "./errors.js";
 import { discoverManagementModels, isManagementUnavailable } from "./runtime.js";
-import { catalogEntry, checkedConfigPath, checkedDraftId, draftView, loadDraft, prepareDraft, saveDraft, writeCredential } from "./drafts.js";
+import { catalogEntry, checkedConfigPath, checkedDraftId, draftView, loadDraft, prepareDraft, saveDraft } from "./drafts.js";
 import { commitDraft, gatewayOwnedCredential, loadCachedCatalog, mergeCatalog, removeProvider, renameProvider, reorderProviders, replaceGatewayCredential, saveCachedCatalog, updateModels, withConfiguredCatalog } from "./mutations.js";
 import { sharedGatewayCatalog } from "./shared-gateway.js";
 import { reconcileAutoLatest } from "../model-auto-latest/reconcile.js";
@@ -244,11 +244,6 @@ async function defaultScheduleSync(configPath: string, enabled: boolean): Promis
   return (await import("../model-auto-latest/schedule.js")).syncAutoLatestSchedule(configPath, enabled);
 }
 
-function rawProvider(snapshot: ConfigSnapshot, id: string): Record<string, unknown> {
-  const providers = snapshot.raw.providers; if (!Array.isArray(providers)) throw new ManagementError("invalid_configuration");
-  const provider = providers.find(value => value && typeof value === "object" && !Array.isArray(value) && (value as Record<string, unknown>).id === id);
-  if (!provider || typeof provider !== "object" || Array.isArray(provider)) throw new ManagementError("not_found"); return provider as Record<string, unknown>;
-}
 function markChecked(provider: { authState: string; authDetail: string }): void {
   provider.authState = "ready"; provider.authDetail = "Model catalog was checked.";
 }

@@ -104,7 +104,8 @@ All of it lives beside `owner.json` and runs under that file's existing private 
   `handbackPending` refusal for joining claims.
 - `app-server-backends.ts`: an adapter with a private lease builds its native connection as a `ReconnectingNativeConnection`
   around the private engine, so the same connection can later point at the host's engine. A new `native-handback.ts`
-  module holds the watcher, the drain and the rejoin, so the adapter file does not grow.
+  module holds the watcher, the drain and the rejoin, so the adapter file does not grow. The adapter wires the watcher in
+  `app-server-backends-host.ts` (`startHandback`), which also holds native exit and host-loss handling.
 - `execution-host-client.ts`: `awaitHostNativeOwnership` also waits while a handback is pending.
 
 ## Tests

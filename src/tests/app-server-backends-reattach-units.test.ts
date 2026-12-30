@@ -54,7 +54,7 @@ const unitTelemetry = async (directory: string, name: string) => {
 };
 
 test("chats whose host connection died together wake exactly one discovery", async () => {
-  const { directory, stateDirectory, backends, internals } = await unitAdapter();
+  const { directory, backends, internals } = await unitAdapter();
   const discoverAll = ExecutionHostClient.discover;
   let discovers = 0;
   const stale: HostStub = { closed: true }; const live: HostStub = { closed: false };

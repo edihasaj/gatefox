@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { join } from "node:path";
 import { shortFolder } from "./short-folder.js";
 import { formatHealth, runHealth, type HealthDeps, type HealthOptions } from "../health.js";
 import { exitCodeFor, type Finding, type HealthReport, type InferenceProbe, type PushOutcome, type Verdict } from "../health-types.js";
@@ -59,7 +58,7 @@ test("a quiet Mac says ok, and the summary reads section by section", async () =
 test("a run the service stopped pushes nothing", async () => {
   const controller = new AbortController();
   let sent = 0;
-  const { report } = await check({ push: true, signal: controller.signal }, {
+  await check({ push: true, signal: controller.signal }, {
     pushUrl: async () => ({ url: secretUrl }),
     pushSend: async () => { sent++; return Promise.resolve({ state: "sent", up: true } as PushOutcome); },
   });

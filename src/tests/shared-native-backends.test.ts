@@ -3,23 +3,20 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
-import { WebSocket, WebSocketServer } from "ws";
 import { AppServerBackends } from "../app-server-backends.js";
 import { EngineUnavailableError, object, type Message } from "../app-server-connection.js";
 import type { DesktopCatalog } from "../desktop-catalog.js";
-import { writePrivateJson, type GatewayConfig } from "../config.js";
-import { executionHostHome, executionHostMarker, sdkIdentity, socketIdentity } from "../execution-host-storage.js";
+import { writePrivateJson } from "../config.js";
 import { setHostWaitForTests, type ExecutionHostClient } from "../execution-host-client.js";
 import { nativeHomeOwnerPath } from "../native-execution-host-storage.js";
 import { configureTelemetry, flushTelemetry, readTelemetry } from "../telemetry.js";
 import { hostRunsInThisProcess } from "./in-process-host.js";
 import { isolateExecutionRoots } from "./isolated-execution-roots.js";
 
-import { fixture, until, revision, instanceId, send } from "./shared-native-fixture.js";
+import { fixture, until, revision, instanceId } from "./shared-native-fixture.js";
 isolateExecutionRoots(); // The SDK rendezvous and host and native homes stay in this file's own folder.
 hostRunsInThisProcess(); // This file's host runs inside the test process: see src/tests/in-process-host.ts.
 

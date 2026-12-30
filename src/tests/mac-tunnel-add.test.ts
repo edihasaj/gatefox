@@ -14,7 +14,7 @@ async function setup(): Promise<{ state: string; plan: ServicePlan }> {
   await writePrivateJson(servicePlanPath(state), plan);
   return { state, plan };
 }
-const running = (state: string) => async () => ({ pid: process.pid, planTunnelAdds: true, components: [{ id: "tunnel-mission", state: "running", pid: 42 }] });
+const running = (_state: string) => async () => ({ pid: process.pid, planTunnelAdds: true, components: [{ id: "tunnel-mission", state: "running", pid: 42 }] });
 
 test("a service that cannot start added tunnels is refused before the plan changes", async () => {
   const { state, plan } = await setup();

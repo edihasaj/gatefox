@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { launchSmoke, runSmoke, smokeEnvironment, smokeRoot, smokeScript, type SmokeDeps, type SmokeLaunch } from "../health-smoke.js";

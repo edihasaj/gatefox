@@ -30,7 +30,6 @@ const catalog = {
 };
 const options = { tokenFile: "/private/desktop/client-token", adapterRoot: "/private/desktop" };
 const opaqueRouteId = (alias: string) => `claude-hg-route-${stableRouteNumber(alias)}`;
-const visibleNames = (profile: Record<string, unknown>) => new Set((profile.inferenceModels as Array<Record<string, unknown>>).map(row => String(row.name)));
 const byId = (models: ClaudeDesktopAdapterModel[], id: string) => models.find(model => model.id === id)!;
 
 test("builds stable opaque routes for two GPT accounts and Qwen while preserving the primary identity", () => {

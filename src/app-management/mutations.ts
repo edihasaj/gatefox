@@ -1,4 +1,4 @@
-import { dirname, relative, resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import type { GatewayConfig, ProviderConfig } from "../config.js";
 import { mutateConfig, readOwnedJson, writeOwnedJson, type ConfigSnapshot } from "./storage.js";
 import { ManagementError, throwIfCancelled } from "./errors.js";

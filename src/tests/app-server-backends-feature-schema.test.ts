@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { AppServerBackends } from "../app-server-backends.js";
 import { canonicalJson, type ExecutionDescriptor } from "../execution-host-engine.js";
 import { configureTelemetry, flushTelemetry, readTelemetry } from "../telemetry.js";
 import { featureFixture, startGatewayChat } from "./gateway-feature-fixture.js";

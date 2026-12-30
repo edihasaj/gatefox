@@ -203,7 +203,7 @@ async function publication(tx: InstallationTransaction, journal: Journal): Promi
     return { current: visible(journal.before.current), previous: visible(journal.before.previous),
       wrappers: Object.fromEntries(recorded(journal.before.wrappers).map(name => [name, visible(journal.before.wrappers[name]!)])) };
   }
-  const choose = async (path: string, prior: Saved, read: () => Promise<Saved>, key: "current" | "previous" | typeof wrappers[number]) => {
+  const choose = async (_path: string, prior: Saved, read: () => Promise<Saved>, key: "current" | "previous" | typeof wrappers[number]) => {
     const output = await read();
     const receipt = expected[key];
     return receipt && output.kind !== "none" && same(output.receipt, receipt) ? output :

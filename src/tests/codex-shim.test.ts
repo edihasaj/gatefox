@@ -15,7 +15,7 @@ import { reuseSshSocket, type SshSocketReuse } from "../ssh-socket.js";
 import { copyRuntime } from "./runtime-copy.js";
 import { shortFolder } from "./short-folder.js";
 import { releaseState } from "../self-update.js";
-import { codexShim, serveWithRecovery } from "../codex-shim.js";
+import { serveWithRecovery } from "../codex-shim.js";
 import { isAppServerSession } from "../codex-invocation.js";
 import { SocketAppServerConnection } from "../socket-app-server-connection.js";
 

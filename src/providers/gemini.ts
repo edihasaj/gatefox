@@ -29,7 +29,7 @@ const maxSystemBytes = 256 * 1024;
  * the client executes every tool and the provider never runs one of its own.
  */
 export class GeminiSubscription implements Provider {
-  constructor(private readonly config: ProviderConfig, private readonly onContextWindow?: (model: string, contextWindow: number) => void) {}
+  constructor(private readonly config: ProviderConfig, _onContextWindow?: (model: string, contextWindow: number) => void) {}
 
   async *infer(request: ResponsesRequest, signal: AbortSignal, context: InferenceContext = {}): AsyncGenerator<InferenceEvent> {
     if (signal.aborted) throw new ProviderError("cancelled", "Request cancelled", 499);
