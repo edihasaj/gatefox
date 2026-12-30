@@ -55,7 +55,7 @@ Completions** APIs. Chat Completions ([#81](https://github.com/edihasaj/gatefox/
 
 | Work | Why | Start in |
 | --- | --- | --- |
-| Setup recipes per harness (**good first issue**) ([#83](https://github.com/edihasaj/gatefox/issues/83)) | One short, tested page each: OpenCode, Cline, Aider, Zed, Continue, Goose | new `docs/clients/<name>.md` |
+| Setup recipes per harness (**good first issue**) ([#83](https://github.com/edihasaj/gatefox/issues/83)) | One short, tested page each: Cline, Aider, Zed, Continue, Goose. [OpenCode](chat-completions.md#opencode) is done | new `docs/clients/<name>.md` |
 | A harness checklist | What to verify before calling a harness supported | [Checklist for a new harness](harness-identity.md#checklist-for-a-new-harness) |
 
 The gateway translates and transports; the harness keeps its tools,
