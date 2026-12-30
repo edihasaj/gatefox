@@ -31,6 +31,11 @@
   catalog does not have now returns the routing code `-32001`; its message to the
   user is unchanged.
 - Adapter start no longer reports an engine request timeout that its connection already reported. The shared-executor start re-wrapped every failure into a plain `Error` with code `-32001`, which dropped the type the start's filter uses, so a host or engine that stopped answering reached GlitchTip twice: once as `engine_timeout` from the connection and again as `adapter_start`. It keeps the type now, with the same text and code for clients. See `docs/engine-exits.md`.
+- ChatGPT 26.1120 and later can open Local Work chats again while GateFox is connected. The
+  app stored GateFox's launcher as a fixed path for its `node_repl` server and then refused
+  the chat with "Local Work cannot use a REPL CLI path set in env". GateFox now lets that
+  server inherit the path. The old value goes away the next time ChatGPT starts. See
+  [node_repl](docs/node-repl.md#chatgpts-node_repl-configuration-write).
 - Updates no longer pile up old rollback copies of the app. Every update left a
   hidden `.Harness-Gateway-Update-<uuid>.app` of about 700 MB beside GateFox and
   never removed it; one Mac had 57 of them (38 GB). After each update the old ones
