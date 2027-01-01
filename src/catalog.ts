@@ -34,7 +34,7 @@ export function modelCatalog(config: GatewayConfig): { models: Array<Record<stri
     return {
       slug: alias, display_name: pickerName(provider.label || provider.id, metadata?.displayName ? modelLabel(metadata.displayName) : provider.models[alias]),
       // The provider's own description when its catalog gave one; otherwise the route it runs on.
-      description: metadata?.description ?? `${provider.type}; account route ${provider.id}`, priority: metadata?.priority ?? modelIndex,
+      description: modelDescription(metadata?.description) ?? `${provider.type}; account route ${provider.id}`, priority: metadata?.priority ?? modelIndex,
       // The desktop adapter copies the native row for this slug; Codex ignores the extra key.
       ...(codex ? { [upstreamSlugField]: provider.models[alias] } : {}),
       // The tokenizer family of the upstream model, which the alias text may not show; the desktop adapter's switch guard
@@ -101,11 +101,12 @@ export async function discoverModels(provider: ProviderConfig, options: AccessTo
     const published = Array.isArray(effort?.supported_levels) && effort.supported_levels.every(level => typeof level === "string") ? effort.supported_levels as string[] : undefined;
     // The provider's default tier is validated, then not kept: Standard is the only default (see modelCatalog).
     const { defaultServiceTier: _providerDefault, ...tiers } = readPublicServiceTierMetadata(model);
+    const description = modelDescription(model.description);
     return { model: id, metadata: {
       ...tiers,
       ...(typeof model.display_name === "string" ? { displayName: modelLabel(model.display_name) }
         : typeof model.name === "string" ? { displayName: modelLabel(model.name) } : {}),
-      ...(modelDescription(model.description) ? { description: modelDescription(model.description) } : {}),
+      ...(description !== undefined ? { description } : {}),
       ...releasedAtMetadata(model),
       ...(typeof (model.context_window ?? model.max_model_len) === "number" ? { contextWindow: (model.context_window ?? model.max_model_len) as number } : {}),
       ...(typeof model.priority === "number" ? { priority: model.priority } : {}),

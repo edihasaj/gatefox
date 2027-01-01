@@ -116,7 +116,8 @@ is accepted by the generator and normalized for this purpose.
 | `effortLevel` | Starts on the launch model's default effort when the model offers one and it is a level Claude Code keeps from settings (`low`, `medium`, `high`, `xhigh`), because Claude Code's own default can be a level the route refuses. |
 | `modelPicker` | Lists the catalog's visible aliases in `/model`, plus the launch model. Claude Code's own discovery keeps only IDs containing `claude` or `anthropic`, so it never shows a GPT or Qwen alias; it can show their [Claude-safe IDs](claude-desktop-direct.md#claude-code-model-discovery) instead. |
 
-`modelPicker` replaces the built-in rows because they name models this gateway may
+`modelPicker` uses the same [description formatting](app-server-guide-model-catalog.md#model-descriptions-on-hover)
+as the desktop picker. It replaces the built-in rows because they name models this gateway may
 not serve. Claude Code keeps its own **Default** row, which still names a Claude
 model. The context window is a per-process value, so it stays at the launch model's
 size after a `/model` switch: generate settings for the model you start on, and

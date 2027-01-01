@@ -1,5 +1,6 @@
 import { AppServerRoutingError } from "./app-server-routing-error.js";
 import type { NativeModelPickerPlacement } from "./config.js";
+import { modelDescription } from "./model-label.js";
 
 type ObjectValue = Record<string, unknown>;
 /** The most native rows, and the most native pages, one `model/list` will read from the engine. */
@@ -61,7 +62,9 @@ export async function gatewayModelList(params: ObjectValue, backend: (method: st
   // A gateway row the catalog marks `hide` (a superseded automatic model) is left out of a normal list and returned, marked
   // hidden, only when the caller asked for hidden rows. Filtering precedes combining and paging, so cursors stay consistent.
   const extra = extraModels.filter(model => model.visibility !== "hide" || params.includeHidden === true).map(model => ({
-    id: model.slug, model: model.slug, displayName: model.display_name, description: model.description,
+    id: model.slug, model: model.slug, displayName: model.display_name,
+    // Empty text in the app-server response leaves the hover description hidden.
+    description: model.description === undefined ? undefined : modelDescription(model.description) ?? "",
     upgrade: null, upgradeInfo: null, availabilityNux: null, modelSpecialty: null, hidden: model.visibility === "hide",
     supportedReasoningEfforts: (model.supported_reasoning_levels as Array<{ effort: string; description: string }>).map(level => ({ reasoningEffort: level.effort, description: level.description })),
     defaultReasoningEffort: model.default_reasoning_level || "none", inputModalities: model.input_modalities || ["text"], supportsPersonality: false,

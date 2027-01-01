@@ -28,13 +28,15 @@ export function pickerName(account: string, model: string): string {
 export const maxModelDescription = 200;
 
 /**
- * The provider's own one-line description of a model ("Fastest for quick answers"), as its catalog reports it, or
- * undefined when the value is missing, empty, too long or carries control characters.
+ * The provider's description flattened to one line before applying the picker limit.
+ * Missing, empty, overlong or otherwise invalid descriptions are omitted.
  */
 export function modelDescription(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
-  const text = value.trim();
-  return text && text.length <= maxModelDescription && !/[\u0000-\u001f\u007f]/u.test(text) ? text : undefined;
+  const line = value.replace(/[ \t\r\n\u2028\u2029]+/gu, " ");
+  if (/[\u0000-\u001f\u007f]/u.test(line)) return undefined;
+  const text = line.trim();
+  return text && text.length <= maxModelDescription ? text : undefined;
 }
 
 /** `modelLabel` for an optional, possibly non-string metadata value. */

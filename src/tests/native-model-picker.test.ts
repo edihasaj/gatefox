@@ -30,6 +30,35 @@ function engine(rows: ObjectValue[]) {
 const catalog = ["gpt-6-astra", "gpt-6.1-sol", "gpt-6-luna", "gpt-5.6-terra"].map(model => row(model));
 const none = new Set<string>();
 
+test("successive picker reads preserve native descriptions and normalize gateway descriptions", async () => {
+  const native = [
+    row("native", { description: "  Native\tmodel\r\n description " }),
+    row("native-missing"),
+    row("native-null", { description: null }),
+    row("native-empty", { description: "" }),
+    row("native-long", { description: "a".repeat(250) }),
+    row("native-control", { description: "Native\u0007 text" }),
+  ];
+  const normalizedPrefix = "x".repeat(198);
+  const extra = [
+    { ...gateway("alias"), description: `${normalizedPrefix}  \t\r\nx` },
+    { ...gateway("alias-missing"), description: undefined },
+    { ...gateway("alias-empty"), description: " \t\n" },
+    { ...gateway("alias-long"), description: "a".repeat(201) },
+    { ...gateway("alias-invalid"), description: "Invalid\u0007 text" },
+  ];
+  const before = structuredClone({ native, extra });
+  const { backend } = engine(native);
+  for (let read = 0; read < 2; read++) {
+    const { data } = await gatewayModelList({}, backend, none, extra, undefined);
+    const rows = data as ObjectValue[];
+    assert.deepEqual(rows.slice(0, native.length), before.native);
+    assert.deepEqual(rows.slice(native.length).map(model => model.description),
+      [`${normalizedPrefix} x`, undefined, "", "", ""]);
+  }
+  assert.deepEqual({ native, extra }, before);
+});
+
 // --- Configuration ---------------------------------------------------------------------------------------------------
 
 const base = async () => ({ version: 1, port: 0, stateDirectory: await mkdtemp(join(tmpdir(), "gateway-picker-config-")),

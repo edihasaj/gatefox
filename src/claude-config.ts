@@ -3,6 +3,7 @@ import { readClientToken } from "./config.js";
 import { gatewayCommand } from "./command.js";
 import { endpointURL } from "./codex-config.js";
 import { unknownContextWindow } from "./catalog.js";
+import { modelDescription } from "./model-label.js";
 
 const catalogLimitBytes = 1024 * 1024;
 
@@ -35,9 +36,10 @@ const text = (value: unknown): string | undefined => typeof value === "string" &
  * are replaced because they name models this gateway may not serve. The selected model stays listed even when hidden.
  */
 function modelPicker(model: string, catalog: ClaudeCatalog) {
-  const options = catalog.models.filter(row => typeof row.slug === "string" && (row.visibility !== "hide" || row.slug === model)).map(row => ({
-    model: row.slug as string, ...(text(row.display_name) ? { label: text(row.display_name) } : {}), ...(text(row.description) ? { description: text(row.description) } : {}),
-  }));
+  const options = catalog.models.filter(row => typeof row.slug === "string" && (row.visibility !== "hide" || row.slug === model)).map(row => {
+    const description = modelDescription(row.description);
+    return { model: row.slug as string, ...(text(row.display_name) ? { label: text(row.display_name) } : {}), ...(description !== undefined ? { description } : {}) };
+  });
   return options.length ? { modelPicker: { options, replaceBuiltInOptions: true } } : {};
 }
 

@@ -110,7 +110,8 @@ export function withNativeRow(model: Row, native: readonly Row[], codeMode = tru
   if (typeof source.support_verbosity === "boolean") copy.support_verbosity = source.support_verbosity;
   // The same model's own description ("Fast, go-to model for coding and everyday work"), also for an alias saved before
   // the gateway kept descriptions.
-  if (modelDescription(source.description)) copy.description = source.description;
+  const description = modelDescription(source.description);
+  if (description !== undefined) copy.description = description;
   // Tool search needs both: the gateway row publishes it only for a route that bridges `tool_search` (the ChatGPT backend
   // refuses the tool itself, HTTP 400 seen in production on 0.4.4), and the native row says Codex can run the search here.
   // Any other pair keeps it off, so Codex adds no tool this route cannot forward. Hosted web search is allowed either way,
