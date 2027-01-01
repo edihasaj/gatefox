@@ -92,13 +92,16 @@ row and hidden discovery, and checks that the public catalog remains unchanged.
 
 ## Model descriptions on hover
 
-Each picker row's `description` is the text the provider gives for that model,
-such as "Fast, go-to model for coding and everyday work." Native Codex rows copy
-the description from `~/.codex/models_cache.json`. Claude rows use the
-description from Claude Code's model list. Saved aliases store it as
-`metadata.description`, which must be trimmed text without control characters
-and at most 200 characters. Longer text, such as OpenRouter's paragraphs, is
-dropped. A row without a provider description keeps the route text
+Native Codex picker rows display descriptions as the engine supplies them.
+GateFox aliases use the provider's description when available. For example,
+Codex aliases can borrow the description from the native catalog, and Claude
+aliases use Claude Code's model list. GateFox trims these descriptions and
+collapses runs of spaces, tabs, and line breaks to one space before checking the
+200-character limit. Empty descriptions, longer text such as OpenRouter's
+paragraphs, and text with other control characters are omitted. Saved aliases
+store descriptions as `metadata.description`, which must be trimmed text
+without control characters and at most 200 characters. A gateway row without a
+provider description keeps the route text
 (`<type>; account route <id>`). Gemini through Antigravity reports model names
 only, so its rows keep the route text.
 

@@ -32,10 +32,10 @@ test("Claude catalog resolves aliases, removes duplicate defaults, and retains n
   assert.throws(() => nativeClaudeModels([{ value: "opus", displayName: "Opus", supportedEffortLevels: ["unsupported"] }]), /reasoning/);
 });
 
-test("each row carries the provider's own model description, and a route without one keeps the route text", () => {
+test("the picker carries normalized provider descriptions and keeps route text as a fallback", () => {
   const [opus, haiku] = nativeClaudeModels([
-    { value: "opus", resolvedModel: "claude-opus-5-5", displayName: "Opus 5.5", description: "  For complex work and everyday tasks " },
-    { value: "claude-haiku-4-5-20251001", displayName: "Haiku 4.5", description: "" },
+    { value: "opus", resolvedModel: "claude-opus-5-5", displayName: "Opus 5.5", description: `  For${" ".repeat(201)}complex work\tand\r\neveryday tasks ` },
+    { value: "claude-haiku-4-5-20251001", displayName: "Haiku 4.5", description: " \t\r\n " },
   ]);
   assert.equal(opus.metadata.description, "For complex work and everyday tasks");
   assert.equal(Object.hasOwn(haiku.metadata, "description"), false, "an empty description is left out");
@@ -48,7 +48,8 @@ test("each row carries the provider's own model description, and a route without
   for (const description of ["", " padded", "a".repeat(201), "two\nlines", 7]) {
     assert.throws(() => validateConfig({ ...base, providers: [{ ...base.providers[0], modelMetadata: { "claude/opus": { description } } }] } as never, "/e"), /Model description/, JSON.stringify(description));
   }
-  validateConfig({ ...base, providers: [{ ...base.providers[0], modelMetadata: { "claude/opus": { description: "Fastest for quick answers" } } }] } as never, "/e");
+  const saved = validateConfig({ ...base, providers: [{ ...base.providers[0], modelMetadata: { "claude/opus": { description: "Fastest  for quick answers" } } }] } as never, "/e");
+  assert.equal(modelCatalog(saved).models[0].description, "Fastest for quick answers");
 });
 
 test("Claude models that reach 1M on the subscription advertise 1M, including Fable 5.2 through the CLI's [1m] variant", () => {

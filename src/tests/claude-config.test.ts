@@ -73,9 +73,9 @@ test("remote Claude settings reject redirects, malformed catalogs, and catalogs 
 });
 
 const catalog = { models: [
-  { slug: "codex/sol", display_name: "Codex · Sol", description: "account route codex", visibility: "list", context_window: 500000 },
+  { slug: "codex/sol", display_name: "Codex · Sol", description: "account  route\t\ncodex", visibility: "list", context_window: 500000 },
   { slug: "codex/retired", display_name: "Codex · Retired", visibility: "hide", context_window: 272000 },
-  { slug: "qwen/flash", display_name: "Qwen · Flash", visibility: "list", context_window: 32768 },
+  { slug: "qwen/flash", display_name: "Qwen · Flash", description: "a".repeat(201), visibility: "list", context_window: 32768 },
 ] };
 const generated = (model: string) => JSON.parse(claudeSettings(model, "http://127.0.0.1:3457/v1", ["--file", "/tmp/client-token"], catalog)) as {
   env: Record<string, string>; modelPicker: { replaceBuiltInOptions: boolean; options: Array<{ model: string; label?: string; description?: string }> } };
