@@ -109,6 +109,19 @@ test("app change and absence are info, never a fault", () => {
   assert.deepEqual(appFindings(absent, false), [{ level: "info", reason: "app absent" }]);
 });
 
+test("statusFields keeps canonical versions for both the service and its controller", () => {
+  for (const release of ["2.5.8", "2.5.10", "1.0.100", "0.0.0"]) {
+    const status = statusFields({ runningRelease: release, controllerRelease: release });
+    assert.equal(status.runningRelease, release);
+    assert.equal(status.controllerRelease, release);
+  }
+  for (const release of ["02.5.10", "2.05.10", "2.5.010", "2.5.00", "2.5", "2.5.10-rc.1", "/bad/path", 25]) {
+    const status = statusFields({ runningRelease: release, controllerRelease: release });
+    assert.equal(status.runningRelease, undefined);
+    assert.equal(status.controllerRelease, undefined);
+  }
+});
+
 test("statusFields keeps only kinds, states, and the host answer", () => {
   assert.deepEqual(statusFields(undefined), { installed: false, components: [], published: false });
   assert.deepEqual(statusFields(42), { installed: false, components: [], published: false });

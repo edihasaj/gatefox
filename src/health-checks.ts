@@ -1,7 +1,7 @@
 import type { VersionsResult } from "./versions.js";
 import { refusalFailThreshold, safePhase, safeToken, staleLagMs, staleServiceLagMs, type AppInfo, type Finding, type InferenceProbe } from "./health-types.js";
 import type { TelemetrySignals } from "./health-telemetry.js";
-import type { ServicePlan } from "./service-plan.js";
+import { isServiceRelease, type ServicePlan } from "./service-plan.js";
 import { isClaudeComponent } from "./service-claude-activity.js";
 
 /**
@@ -142,10 +142,10 @@ export function statusFields(value: unknown): ServiceStatus {
   return { installed: true, published: true, components, ...(typeof host?.state === "string" ? { executionHost: host.state } : {}),
     ...(Number.isSafeInteger(row.pid) && Number(row.pid) > 0 ? { pid: Number(row.pid) } : {}),
     ...(typeof row.updatedAt === "string" && Number.isFinite(Date.parse(row.updatedAt)) ? { updatedAt: row.updatedAt } : {}),
-    ...(typeof row.runningRelease === "string" && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.[0-9]$/.test(row.runningRelease) ? { runningRelease: row.runningRelease } : {}),
+    ...(isServiceRelease(row.runningRelease) ? { runningRelease: row.runningRelease } : {}),
     ...(row.liveUpdates === true ? { liveUpdates: true } : {}),
     ...(row.hostMoveHeld === true ? { hostMoveHeld: true } : {}),
-    ...(typeof row.controllerRelease === "string" && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.[0-9]$/.test(row.controllerRelease) ? { controllerRelease: row.controllerRelease } : {}),
+    ...(isServiceRelease(row.controllerRelease) ? { controllerRelease: row.controllerRelease } : {}),
     ...(row.stopping === true ? { stopping: true } : {}) };
 }
 

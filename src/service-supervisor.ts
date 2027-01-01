@@ -5,7 +5,7 @@ import { mkdir, open } from "node:fs/promises";
 import { dirname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { writePrivateJson } from "./config.js";
-import { serviceStatusPath, readServicePlan, type ServiceComponent, type ServicePlan } from "./service-plan.js";
+import { isServiceRelease, serviceStatusPath, readServicePlan, type ServiceComponent, type ServicePlan } from "./service-plan.js";
 import { startExecutionHost } from "./execution-host.js";
 import { serviceTunnelArguments, staleForwardCleanup } from "./service-tunnel.js";
 import { telemetry } from "./telemetry.js";
@@ -46,7 +46,6 @@ const nativeQuickFailureMs = 60000; const nativeQuickFailureLimit = 3; const nat
  * waiting for the five-minute re-check would leave the machine's one remote-control slot free for any engine that starts meanwhile.
  */
 const nativeRegistrationPollMs = 2000;
-const canonicalRelease = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.[0-9]$/;
 const execFileAsync = promisify(execFile);
 type StaleForwardCleaner = (component: ServiceComponent, args: string[]) => Promise<number>;
 const clearStaleForward: StaleForwardCleaner = async (component, args) =>
@@ -150,7 +149,7 @@ export class ServiceSupervisor {
     Object.defineProperty(this.heal, "hostQuietGraceMs", { configurable: true, enumerable: true,
       get: () => this.hostHeld ? Number.MAX_SAFE_INTEGER : grace });
     const running = this.heal.releaseState()?.running;
-    if (running && canonicalRelease.test(running)) this.runningRelease = this.controllerRelease = running;
+    if (isServiceRelease(running)) this.runningRelease = this.controllerRelease = running;
     // A host that refused a newer adapter says when no turn runs, so the urgent move is tried in that gap (see skewIdle).
     const signalling: typeof startExecutionHost = options => startHost({ ...options, onSkewIdle: () => this.current().nudgeUpgrade?.() });
     this.host = new ServiceHostKeeper({ plan, state, retryBaseMs, startHost: signalling, heal: this.heal,

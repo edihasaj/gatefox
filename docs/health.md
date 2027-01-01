@@ -51,7 +51,10 @@ snapshot was published after that process started. It overrides a guessed
 inventory release: a signed app-owned Node does not necessarily map its loaded
 JavaScript, and a floating `current` command path can otherwise follow a new
 installation before the service actually moves. Missing, malformed, mismatched,
-or older status snapshots do not override the inventory.
+or older status snapshots do not override the inventory. Both `runningRelease`
+and `controllerRelease` accept three numeric segments, including multi-digit
+patch numbers such as `2.5.10`. A leading zero in any multi-digit segment
+invalidates the version.
 
 A native relay whose binary is byte-identical to the installed release's is not
 lagging or stale. Releases reuse a built relay, so its release label can stay old
