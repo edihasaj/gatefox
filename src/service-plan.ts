@@ -18,6 +18,11 @@ export interface ServicePlan { version: 1; config: string; components: ServiceCo
 export const servicePlanPath = (state: string) => resolve(state, "service-plan.json");
 export const serviceStatusPath = (state: string) => resolve(state, "service-status.json");
 
+/** The release format shared by the service status writer and reader. */
+export function isServiceRelease(value: unknown): value is string {
+  return typeof value === "string" && /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(value);
+}
+
 export function validateServicePlan(value: unknown): ServicePlan {
   const plan = value as ServicePlan;
   if (!plan || plan.version !== 1 || typeof plan.config !== "string" || !isAbsolute(plan.config) || !Array.isArray(plan.components) || !plan.components.length || plan.components.length > 16) throw new Error("Invalid gateway service plan");

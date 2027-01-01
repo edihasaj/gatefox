@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { shortFolder } from "./short-folder.js";
 import { formatHealth, runHealth, type HealthDeps, type HealthOptions } from "../health.js";
 import { exitCodeFor, type Finding, type HealthReport, type InferenceProbe, type PushOutcome, type Verdict } from "../health-types.js";
@@ -8,6 +9,8 @@ import type { ServiceStatus } from "../health-checks.js";
 import type { HealthEvent } from "../health-telemetry.js";
 import type { VersionsResult } from "../versions.js";
 import { pushUrlPath, type PushUrlReader } from "../health-push.js";
+import { serviceStatusPath } from "../service-plan.js";
+import { ServiceSupervisor } from "../service-supervisor.js";
 
 const at = Date.parse("2026-10-16T09:00:00.000Z");
 const iso = (msAgo = 0) => new Date(at - msAgo).toISOString();
@@ -175,11 +178,41 @@ test("a matching supervisor snapshot reports its frozen service release after cu
   assert.equal(result.report.verdict, "fail");
 });
 
+test("health uses a multi-digit patch release published by the supervisor", async () => {
+  const { directory, remove } = await shortFolder("gw-health-release-");
+  const running = "2.5.10";
+  const installed = "2.5.11";
+  const plan = { version: 1 as const, config: "/gateway.json", components: [] };
+  const supervisor = new ServiceSupervisor(plan, directory, undefined, undefined, undefined, undefined, undefined,
+    { releaseState: () => ({ running, installed }) });
+  try {
+    await supervisor.publish();
+    const statusPath = serviceStatusPath(directory);
+    const snapshot = await readFile(statusPath, "utf8");
+    const { runningRelease, controllerRelease } = JSON.parse(snapshot);
+    assert.equal(runningRelease, running);
+    assert.equal(controllerRelease, running);
+
+    const result = await check({ stateDirectory: directory }, {
+      readStatus: undefined,
+      readFile: async path => path === statusPath ? snapshot : "",
+      versions: async () => ({ ...versions(installed), processes: [{ role: "service", pid: process.pid, startedAt: iso(60 * 60_000), release: installed }] }),
+      switchedAt: async () => at - 61 * 60_000,
+      probe: async () => ({ ...healthyProbe, release: installed }),
+    });
+    assert.deepEqual(result.report.components.stale, [`service@${running}`]);
+  } finally {
+    await remove();
+  }
+});
+
 test("a service whose controller moved live to the installed release is not stale, an hour later or more", async () => {
-  const status: ServiceStatus = { ...runningStatus, pid: 100, updatedAt: iso(), runningRelease: "0.5.5", controllerRelease: "0.5.6" };
+  const status = { ...runningStatus, pid: 100, updatedAt: iso(), runningRelease: "1.0.99", controllerRelease: "1.0.100" };
   const result = await check({}, {
-    versions: async () => versions("0.5.6", [["service", "0.5.5"]]), readStatus: async () => status,
-    switchedAt: async () => at - 3 * 60 * 60_000, probe: async () => ({ ...healthyProbe, release: "0.5.6" }),
+    versions: async () => versions("1.0.100", [["service", "1.0.99"]]),
+    readStatus: undefined,
+    readFile: async path => path === serviceStatusPath("/state") ? JSON.stringify(status) : "",
+    switchedAt: async () => at - 3 * 60 * 60_000, probe: async () => ({ ...healthyProbe, release: "1.0.100" }),
   });
   assert.deepEqual(result.report.components.stale, []);
   assert.notEqual(result.report.verdict, "fail");
