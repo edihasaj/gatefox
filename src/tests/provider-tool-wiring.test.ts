@@ -17,7 +17,7 @@ const cli = new URL("../cli.js", import.meta.url);
 
 const claudeFixture = `#!${process.execPath}
 import { appendFileSync } from "node:fs";
-const note = value => appendFileSync(process.env.GATEWAY_PROVIDER_TOOL_LOG, JSON.stringify(value) + "\\n");
+const note = value => appendFileSync(process.env.GATEWAY_PROVIDER_TOOL_LOG, JSON.stringify({ ...value, configDirectory: process.env.CLAUDE_CONFIG_DIR ?? null }) + "\\n");
 const args = process.argv.slice(2);
 if (args[0] === "auth" && args[1] === "status") { note({ kind: "claude-status", updater: process.env.DISABLE_AUTOUPDATER }); process.stdout.write(JSON.stringify({ loggedIn: true, authMethod: "claude.ai" })); process.exit(0); }
 if (args[0] === "auth" && args[1] === "login") { note({ kind: "claude-login", updater: process.env.DISABLE_AUTOUPDATER }); process.exit(0); }
@@ -110,6 +110,8 @@ const calls = async (log: string): Promise<Array<Record<string, unknown>>> => (a
 
 test("new Claude and Copilot processes use verified provider tools without changing their arguments or authentication homes", { timeout: 30000 }, async () => {
   const tools = await managedTools(); const previousLog = process.env.GATEWAY_PROVIDER_TOOL_LOG; process.env.GATEWAY_PROVIDER_TOOL_LOG = tools.log;
+  const previousConfigDirectory = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = join(tools.root, "host-claude");
   try {
     assert.equal(claudeEnvironment().DISABLE_AUTOUPDATER, "1");
     const claude = new ClaudeSubscription({ id: "claude", type: "claude-subscription", models: { alias: "managed-claude" } });
@@ -126,13 +128,14 @@ test("new Claude and Copilot processes use verified provider tools without chang
       assert.equal(await realpath(command), await realpath(tools.executable(kind)));
     }
     const seen = await calls(tools.log);
-    assert.ok(seen.some(entry => entry.kind === "claude-infer" && entry.updater === "1"));
-    assert.ok(seen.some(entry => entry.kind === "claude-discovery" && entry.updater === "1"));
+    assert.deepEqual(seen.find(entry => entry.kind === "claude-infer"), { kind: "claude-infer", updater: "1", configDirectory: null });
+    assert.deepEqual(seen.find(entry => entry.kind === "claude-discovery"), { kind: "claude-discovery", updater: "1", configDirectory: null });
     assert.ok(seen.some(entry => entry.kind === "copilot-open" && Array.isArray(entry.args) && entry.args.includes("--no-auto-update")));
     // The managed installation's verified version (1.2.3) reaches the command line: no retired --no-remote, export still off.
     assert.ok(seen.some(entry => entry.kind === "copilot-open" && Array.isArray(entry.args) && !entry.args.includes("--no-remote") && entry.args.includes("--no-remote-export")));
   } finally {
     if (previousLog === undefined) delete process.env.GATEWAY_PROVIDER_TOOL_LOG; else process.env.GATEWAY_PROVIDER_TOOL_LOG = previousLog;
+    if (previousConfigDirectory === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = previousConfigDirectory;
     await tools.cleanup();
   }
 });
@@ -140,18 +143,25 @@ test("new Claude and Copilot processes use verified provider tools without chang
 test("doctor and login start their managed provider commands", { timeout: 30000 }, async () => {
   const tools = await managedTools(); const directory = await mkdtemp(join(tmpdir(), "gateway-provider-tool-cli-")); const config = join(directory, "gateway.json");
   try {
+    const accountDirectory = "second Claude\u00a0account";
     await writeFile(config, JSON.stringify({ version: 1, port: 3457, stateDirectory: join(directory, "state"), providers: [
       { id: "claude", type: "claude-subscription", models: { "claude/alias": "managed-claude" } },
+      { id: "claude-second", type: "claude-subscription", authDirectory: accountDirectory, models: { "claude-second/alias": "managed-claude" } },
       { id: "copilot", type: "copilot-subscription", models: { "copilot/alias": "managed-copilot" } },
     ] }), { mode: 0o600 });
-    const env = { ...process.env, GATEWAY_PROVIDER_TOOL_LOG: tools.log };
+    const env = { ...process.env, GATEWAY_PROVIDER_TOOL_LOG: tools.log, CLAUDE_CONFIG_DIR: join(directory, "host-claude") };
     const doctor = JSON.parse((await run(process.execPath, [cli.pathname, "doctor", "--json", "--config", config], { env })).stdout);
     assert.ok(doctor.providers.every((provider: { ready: boolean }) => provider.ready));
     await run(process.execPath, [cli.pathname, "login", "claude", "--config", config], { env });
+    await run(process.execPath, [cli.pathname, "login", "claude-second", "--config", config], { env });
     await run(process.execPath, [cli.pathname, "login", "copilot", "--config", config], { env });
     const seen = await calls(tools.log);
-    assert.ok(seen.some(entry => entry.kind === "claude-status" && entry.updater === "1"));
-    assert.ok(seen.some(entry => entry.kind === "claude-login" && entry.updater === "1"));
+    for (const kind of ["claude-status", "claude-login"]) {
+      const launches = seen.filter(entry => entry.kind === kind);
+      assert.equal(launches.length, 2);
+      assert.ok(launches.every(entry => entry.updater === "1"));
+      assert.deepEqual(new Set(launches.map(entry => entry.configDirectory)), new Set([null, join(directory, accountDirectory)]), kind);
+    }
     assert.ok(seen.some(entry => entry.kind === "copilot-login" && Array.isArray(entry.args) && entry.args.includes("--no-auto-update")));
   } finally { await rm(directory, { recursive: true, force: true }); await tools.cleanup(); }
 });

@@ -180,7 +180,9 @@ uses the default context tier rather than promising the larger context tier.
 Provider `label` controls the name before the middle dot, such as `Claude · Opus
 5.5` or `Codex 2 · GPT-6.1-Sol`. Providers appear in configuration order; metadata
 `priority` sorts models within each provider. Use `authDirectory` to isolate
-another Claude account. There is no recent-use tracker.
+another Claude account. GateFox sets `CLAUDE_CONFIG_DIR` from this setting and
+clears the shell's value when the setting is omitted, so Claude uses its default
+directory. There is no recent-use tracker.
 
 On macOS the Claude CLI keeps each account's sign-in in the login Keychain, under
 `Claude Code-credentials-` plus the first eight hex digits of the SHA-256 of the
