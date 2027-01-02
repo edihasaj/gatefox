@@ -21,6 +21,7 @@ import { stopServing } from "./serve-shutdown.js";
 import { summarizeTelemetry } from "./diagnostics.js";
 import { startServeRuntime } from "./serve-runtime.js";
 import { macService } from "./mac-service.js";
+import { claudeAccountEnvironment } from "./providers/claude-environment.js";
 import { openCopilot, copilotEnvironment } from "./providers/copilot-client.js";
 import { configPath } from "./paths.js";
 import { ensureGrokHome, grokLoginEnvironment } from "./providers/grok-home.js";
@@ -296,7 +297,10 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
         let status: ClaudeAuthStatus | undefined;
         try {
           const command = await providerCommand("claude");
-          const { stdout } = await exec(command, ["auth", "status", "--json"], { timeout: 10000, env: { ...process.env, ANTHROPIC_API_KEY: undefined, ANTHROPIC_AUTH_TOKEN: undefined, CLAUDE_CODE_OAUTH_TOKEN: undefined, DISABLE_AUTOUPDATER: "1", ...(provider.authDirectory ? { CLAUDE_CONFIG_DIR: provider.authDirectory } : {}) } });
+          const { stdout } = await exec(command, ["auth", "status", "--json"], {
+            timeout: 10000,
+            env: { ...claudeAccountEnvironment(provider.authDirectory), ANTHROPIC_API_KEY: undefined, ANTHROPIC_AUTH_TOKEN: undefined, CLAUDE_CODE_OAUTH_TOKEN: undefined },
+          });
           status = JSON.parse(stdout) as ClaudeAuthStatus;
         } catch { /* A signed-out CLI exits non-zero; the Keychain lookup below decides. */ }
         return { id: provider.id, ...await claudeDoctorRow(status, provider.authDirectory) };
@@ -336,7 +340,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       const copilot = provider.type === "copilot-subscription";
       const command = await providerCommand(copilot ? "copilot" : "claude");
       const expected = copilot ? undefined : values["account-email"];
-      const env = copilot ? copilotEnvironment(provider.authDirectory) : { ...process.env, DISABLE_AUTOUPDATER: "1", ...(provider.authDirectory ? { CLAUDE_CONFIG_DIR: provider.authDirectory } : {}) };
+      const env = copilot ? copilotEnvironment(provider.authDirectory) : claudeAccountEnvironment(provider.authDirectory);
       const runCli = (args: string[], failure: string) => new Promise<void>((resolve, reject) => { const child = spawn(command, args, { stdio: "inherit", env }); child.once("error", reject); child.once("exit", code => code === 0 ? resolve() : reject(new Error(failure))); });
       await runCli(copilot ? ["login", "--no-auto-update"] : ["auth", "login", ...(expected ? ["--email", expected] : [])], `${copilot ? "Copilot" : "Claude"} login failed`);
       // A locked Keychain (an SSH session) makes the CLI save the sign-in as a file the service would ignore.
